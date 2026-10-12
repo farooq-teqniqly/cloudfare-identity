@@ -1,0 +1,18 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+# Windows tooling requires CRLF; keep aligned with .gitattributes.
+[*.{ps1,bat,cmd}]
+end_of_line = crlf
+
+# Two trailing spaces are a Markdown hard line break -- trimming them silently
+# reflows the rendered output.
+[*.md]
+trim_trailing_whitespace = false
