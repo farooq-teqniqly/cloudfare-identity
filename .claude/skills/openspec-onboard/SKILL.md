@@ -175,9 +175,10 @@ A "change" in OpenSpec is a container for all the thinking and planning around a
 Let me create one for our task.
 ```
 
-**DO:** Create the change with a derived kebab-case name:
+**DO:** Create the change with a derived kebab-case name, then read its status to learn the change root and artifact list:
 ```bash
 openspec new change "<derived-name>"
+openspec status --change "<derived-name>" --json
 ```
 
 **SHOW:**
@@ -190,8 +191,8 @@ The change folder so far:
 └── .openspec.yaml    ← Change metadata, created by the CLI
 ```
 
-The artifacts (proposal.md, design.md, specs/, tasks.md) do not exist yet -- we
-will create them one at a time, starting with the proposal.
+None of the artifacts listed by the status JSON exist yet -- we will create them
+one at a time, following the schema's order, starting with the first ready artifact.
 ````
 
 ---
