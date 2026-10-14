@@ -1,0 +1,230 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # The changes job below cannot filter push events (see its comment), so the
+    # docs-only skip for main is expressed at the trigger instead. This is an
+    # allowlist: a push runs CI only if it touches a path that can affect the
+    # build. Trade-off: a NEW kind of build-affecting file (a new config or
+    # tooling file) does NOT trigger CI until its pattern is added here and to the
+    # changes job's `code` filter -- add the pattern in the same PR that adds the
+    # file. Keep this list identical to that filter; verify-path-allowlists-sync
+    # enforces it.
+    paths:
+      - "src/**"
+      - "tests/**"
+      - ".githooks/**"
+      - ".github/workflows/**"
+      - ".github/scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - ".nvmrc"
+      - ".editorconfig"
+      - "vitest.config.*"
+      - "eslint.config.*"
+      - ".prettierrc*"
+      - ".prettierignore"
+      - "sonar-project.properties"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.code }}
+
+    steps:
+      # Docs- and spec-only PRs skip the build entirely. The filter still runs
+      # (and still reports a status), so a required check never hangs.
+      #
+      # Allowlist: only the paths below can change build or test output, so
+      # everything else (markdown, docs/, openspec/, LICENSE, unrecognized config)
+      # is docs-only. A new build-affecting file type is NOT built until its
+      # pattern is added here and to on.push.paths above, so add the pattern in
+      # the same PR that introduces the file.
+      #
+      # PR-only: on pull_request the action diffs via the GitHub API and needs no
+      # working tree. On push/workflow_dispatch it would shell out to git (no
+      # checkout here) and, on main, diff the default branch against itself and
+      # report no changes -- so those events skip the filter and always build.
+      - name: Detect code changes
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@d1c1ffe0248fe513906c8e24db8ea791d46f8590 # v3
+        with:
+          filters: |
+            code:
+              - "src/**"
+              - "tests/**"
+              - ".githooks/**"
+              - ".github/workflows/**"
+              - ".github/scripts/**"
+              - "package.json"
+              - "package-lock.json"
+              - ".npmrc"
+              - ".nvmrc"
+              - ".editorconfig"
+              - "vitest.config.*"
+              - "eslint.config.*"
+              - ".prettierrc*"
+              - ".prettierignore"
+              - "sonar-project.properties"
+
+  # Always runs (no `needs`/`if` on the code filter). The two path lists above are
+  # hand-duplicated; if this job were gated on the filter, dropping an entry from
+  # only the filter would make the guard skip itself.
+  verify-path-allowlists-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Verify push paths and code filter match
+        run: sh .github/scripts/verify-path-allowlists-sync.sh
+
+      - name: Test the sync verifier
+        run: sh .github/scripts/test-verify-path-allowlists-sync.sh
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      # Tests run here only for PRs that cannot read SONAR_TOKEN: fork PRs, and
+      # Dependabot PRs (Dependabot-triggered runs get Dependabot secrets, not the
+      # repository's). The sonarqube-analysis job, which runs the same tests with
+      # coverage, is skipped for both -- this step is the fallback so they are still
+      # tested. Other same-repo PRs and pushes get their test run from
+      # sonarqube-analysis instead of running the suite twice.
+      - name: Run tests
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
+        run: npm test
+
+  workflow-lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    env:
+      # Pinned by version and checksum. actionlint has no first-party action, and its
+      # documented install path pipes a remote script into bash -- an unpinned third party
+      # in the build. Bump both values together; the hash is from the release's
+      # checksums.txt (actionlint_<version>_checksums.txt on the release page).
+      ACTIONLINT_VERSION: "1.7.12"
+      ACTIONLINT_SHA256: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install actionlint
+        run: |
+          url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          # --proto governs the initial request only; --proto-redir is what keeps a
+          # redirect from downgrading the download to plain HTTP. Both are needed with
+          # --location (SonarCloud githubactions:S6506). The checksum below still owns
+          # integrity -- this closes the tamperable hop ahead of it.
+          curl --silent --show-error --location --fail --max-time 120 \
+            --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --output actionlint.tar.gz "$url"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum --check --strict
+          tar -xzf actionlint.tar.gz actionlint
+          sudo mv actionlint /usr/local/bin/
+
+      # actionlint runs shellcheck over every `run:` block, but only if shellcheck is on
+      # PATH -- otherwise it silently skips that half of the check. The runner image ships
+      # it; assert that here so the day it stops shipping is a failure, not a quiet
+      # downgrade.
+      - name: Verify shellcheck is present
+        run: shellcheck --version
+
+      - name: Lint workflows
+        run: actionlint -color
+
+      # Scripts under .github/scripts live outside any `run:` block, so actionlint does
+      # not reach them.
+      - name: Lint shell scripts
+        run: shellcheck .github/scripts/*.sh .githooks/*
+
+  sonarqube-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Validate SONAR_TOKEN
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "${SONAR_TOKEN}" ]; then
+            echo "SONAR_TOKEN secret is not set; configure it in repository secrets." >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: ".nvmrc"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # vitest.config.js must emit coverage/lcov.info (coverage.reporter includes "lcov").
+      - name: Run tests with coverage
+        run: npm test -- --coverage
+
+      # Project key, organization, sources and exclusions live in
+      # sonar-project.properties at the repo root (create it when the project is
+      # onboarded to SonarCloud), so the scan configuration is versioned with the code.
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true

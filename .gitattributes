@@ -1,0 +1,53 @@
+# Auto-detect text files, normalize line endings to LF on checkin
+* text=auto
+
+#
+# Source code
+#
+*.js           text
+*.mjs          text
+*.cjs          text
+*.jsx          text
+*.html         text diff=html
+*.css          text diff=css
+
+#
+# Config / data
+#
+*.json         text
+*.jsonc        text
+*.yml          text
+*.yaml         text
+*.toml         text
+*.editorconfig text
+*.md           text diff=markdown
+*.txt          text
+
+#
+# Git hooks (extensionless shell scripts) must stay LF, or Git-for-Windows sh breaks on CRLF.
+#
+.githooks/**   text eol=lf
+
+#
+# Shell / scripts
+#
+*.sh           text eol=lf
+*.ps1          text eol=crlf
+*.cmd          text eol=crlf
+*.bat          text eol=crlf
+
+#
+# Lockfiles: generated, never diff or merge by hand
+#
+package-lock.json -diff linguist-generated=true
+
+#
+# Binary files (never diff or normalize)
+#
+*.png          binary
+*.jpg          binary
+*.jpeg         binary
+*.gif          binary
+*.ico          binary
+*.woff2        binary
+*.zip          binary
