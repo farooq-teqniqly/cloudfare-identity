@@ -47,8 +47,9 @@ double-braced PROJECT_NAME token when the baseline copy is synced.
   touch nothing under `src/`, `tests/`, `.githooks/`, `.github/workflows/`,
   `.github/scripts/`, or the root build/config files (`package.json`, `package-lock.json`,
   `.npmrc`, `.nvmrc`, `.editorconfig`, `vitest.config.*`, `eslint.config.*`,
-  `.prettierrc*`) -- docs, OpenSpec artifacts, README, etc. -- skips the test run and
-  prints why instead of paying the full suite's cost for a diff that cannot break a test.
+  `.prettierrc*`, `.prettierignore`, `sonar-project.properties`) -- docs, OpenSpec
+  artifacts, README, etc. -- skips the test run and prints why instead of paying the full
+  suite's cost for a diff that cannot break a test.
 - **GitHub Actions workflows and shell scripts are linted, and the linters are required
   tooling** -- [actionlint](https://github.com/rhysd/actionlint/releases) and
   [ShellCheck](https://github.com/koalaman/shellcheck/releases), both single binaries,

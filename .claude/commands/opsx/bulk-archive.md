@@ -201,7 +201,11 @@ This skill allows you to batch-archive changes, handling spec conflicts intellig
 
       ```bash
       mkdir -p "<planningHome.changesDir>/archive"
-      mv "<changeRoot>" "<planningHome.changesDir>/archive/<target-name>"
+      if [ -e "<planningHome.changesDir>/archive/<target-name>" ]; then
+        echo "Archive target already exists; skipping this change" >&2
+      else
+        mv "<changeRoot>" "<planningHome.changesDir>/archive/<target-name>"
+      fi
       ```
 
    d. **Track outcome** for each change:
