@@ -90,12 +90,14 @@ staged=$(git diff --cached --name-only --diff-filter=ACMR \
 	-- '*.js' '*.mjs' '*.cjs' '*.json' '*.css' '*.html' '*.yml' '*.yaml')
 [ -z "$staged" ] && exit 0
 
-# Prettier is a devDependency, so it only exists after `npm ci`. Before the project has a
-# package.json (or before install) there is nothing to format with; say so rather than
-# failing every commit.
+# Prettier is a devDependency, so it only exists after `npm ci`. Without it the hook cannot
+# enforce formatting, and passing silently would only defer the failure to CI, so fail.
 if [ ! -x node_modules/.bin/prettier ]; then
-	printf 'pre-commit: Prettier not installed (run "npm ci"); skipping formatting.\n' >&2
-	exit 0
+	printf 'pre-commit: Prettier is not installed, so staged files cannot be formatted.
+' >&2
+	printf 'Run "npm ci" and commit again.
+' >&2
+	exit 1
 fi
 
 # printf, not echo: echo may mangle backslash escapes or treat a leading '-' as an option.
