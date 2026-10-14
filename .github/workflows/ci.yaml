@@ -25,6 +25,8 @@ on:
       - "vitest.config.*"
       - "eslint.config.*"
       - ".prettierrc*"
+      - ".prettierignore"
+      - "sonar-project.properties"
   pull_request:
   workflow_dispatch:
 
@@ -72,6 +74,8 @@ jobs:
               - "vitest.config.*"
               - "eslint.config.*"
               - ".prettierrc*"
+              - ".prettierignore"
+              - "sonar-project.properties"
 
   # Always runs (no `needs`/`if` on the code filter). The two path lists above are
   # hand-duplicated; if this job were gated on the filter, dropping an entry from
@@ -119,13 +123,14 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
-      # Tests run here only for PRs from forks. A fork PR cannot read SONAR_TOKEN,
-      # so the sonarqube-analysis job (which runs the same tests with coverage) is
-      # skipped for it -- this step is the fallback so fork PRs are still tested.
-      # Same-repo PRs and pushes get their test run from sonarqube-analysis instead
-      # of running the suite twice.
+      # Tests run here only for PRs that cannot read SONAR_TOKEN: fork PRs, and
+      # Dependabot PRs (Dependabot-triggered runs get Dependabot secrets, not the
+      # repository's). The sonarqube-analysis job, which runs the same tests with
+      # coverage, is skipped for both -- this step is the fallback so they are still
+      # tested. Other same-repo PRs and pushes get their test run from
+      # sonarqube-analysis instead of running the suite twice.
       - name: Run tests
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        if: github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')
         run: npm test
 
   workflow-lint:
@@ -181,7 +186,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [changes, build]
-    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
     permissions:
       contents: read
 

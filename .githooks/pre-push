@@ -25,7 +25,7 @@ empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 #
 # Keep this in step with the allowlist in .github/workflows/ci.yaml. This is a
 # hand-maintained third copy (regex syntax) that verify-path-allowlists-sync does NOT check.
-code_pattern='^(src/|tests/|\.githooks/|\.github/(workflows|scripts)/)|^(package(-lock)?\.json|\.npmrc|\.nvmrc|\.editorconfig|vitest\.config\..*|eslint\.config\..*|\.prettierrc.*)$'
+code_pattern='^(src/|tests/|\.githooks/|\.github/(workflows|scripts)/)|^(package(-lock)?\.json|\.npmrc|\.nvmrc|\.editorconfig|vitest\.config\..*|eslint\.config\..*|\.prettierrc.*|\.prettierignore|sonar-project\.properties)$'
 
 # Git passes the destination remote's name as $1 to pre-push -- use it rather than
 # hardcoding "origin", so a push to a differently-named or second remote resolves its
@@ -34,9 +34,13 @@ push_remote=${1:-origin}
 
 all_changed=""
 force_full_run=0
+head_sha=$(git rev-parse HEAD)
+untested_ref=""
 # shellcheck disable=SC2034 # local_ref/remote_ref are part of the stdin record format but unused here
 while read -r local_ref local_sha remote_ref remote_sha; do
 	[ "$local_sha" = "$zero_sha" ] && continue
+	pushed_commit=$(git rev-parse -q --verify "${local_sha}^{commit}" 2>/dev/null) || pushed_commit=$local_sha
+	[ "$pushed_commit" = "$head_sha" ] || untested_ref=$local_ref
 	if [ "$remote_sha" = "$zero_sha" ]; then
 		# New ref: diffing against the empty tree makes an ordinary docs-only branch
 		# (based on existing history) look like it changed every tracked file. Prefer
@@ -69,6 +73,19 @@ any_change=$(printf '%s\n' "$all_changed" | sed '/^$/d')
 if [ "$force_full_run" = "0" ] && [ -z "$touched_code" ] && [ -n "$any_change" ]; then
 	printf 'docs-only push, skipping tests\n'
 	exit 0
+fi
+
+# npm test exercises the checked-out worktree, so a green run says nothing about a
+# revision that is not what is checked out. Refuse rather than report a false pass.
+if [ -n "$untested_ref" ]; then
+	printf 'pre-push: %s is not the checked-out commit, so npm test cannot verify it. Check it out and push again.
+' "$untested_ref" >&2
+	exit 1
+fi
+if ! git diff --quiet HEAD --; then
+	printf 'pre-push: tracked files have uncommitted changes, so npm test would not match the pushed commit. Commit or stash them and push again.
+' >&2
+	exit 1
 fi
 
 npm test

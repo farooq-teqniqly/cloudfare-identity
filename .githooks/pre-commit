@@ -61,6 +61,28 @@ lint_staged() {
 	return 0
 }
 
+# The hooks read and re-stage whole worktree files, so a partially staged file would have
+# its unstaged edits swept into the commit (and linted instead of the staged content).
+# Refuse up front and let the contributor stage the file fully or stash the extra edits.
+reject_partially_staged() {
+	staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+	unstaged_files=$(git diff --name-only)
+	partial=$(printf '%s
+%s
+' "$staged_files" "$unstaged_files" | sed '/^$/d' | sort | uniq -d)
+	[ -z "$partial" ] && return 0
+	printf 'pre-commit: these files have unstaged changes on top of staged ones:
+%s
+' "$partial" >&2
+	printf 'Stage them fully (git add) or stash the unstaged edits, then commit again.
+' >&2
+	return 1
+}
+
+# With nothing staged there is nothing to check, and an empty pathspec would diff everything.
+[ -z "$(git diff --cached --name-only)" ] && exit 0
+reject_partially_staged
+
 lint_staged
 
 # ACMR: include Renamed files so a rename (with or without edits) still gets formatted.
