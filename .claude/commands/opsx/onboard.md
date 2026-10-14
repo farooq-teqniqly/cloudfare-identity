@@ -177,20 +177,18 @@ openspec new change "<derived-name>"
 ```
 
 **SHOW:**
-```
+````
 Created: <changeRoot from status JSON>
 
-The folder structure:
+The change folder so far:
 ```
 <changeRoot>/
-├── proposal.md    ← Why we're doing this (empty, we'll fill it)
-├── design.md      ← How we'll build it (empty)
-├── specs/         ← Detailed requirements (empty)
-└── tasks.md       ← Implementation checklist (empty)
+└── .openspec.yaml    ← Change metadata, created by the CLI
 ```
 
-Now let's fill in the first artifact—the proposal.
-```
+The artifacts (proposal.md, design.md, specs/, tasks.md) do not exist yet -- we
+will create them one at a time, starting with the proposal.
+````
 
 ---
 

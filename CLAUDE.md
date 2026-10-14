@@ -11,7 +11,7 @@ CloudFare Identity achieves access to many applications from a single login.
 
 ## Project-specific rules
 
-### Back-end API's
+### Back-end APIs
 
 Use Cloudfare D1 for database storage.
 
