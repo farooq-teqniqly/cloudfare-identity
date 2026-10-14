@@ -88,7 +88,7 @@ if ! git diff --quiet HEAD --; then
 	exit 1
 fi
 
-untracked_code=$(git ls-files --others --exclude-standard | grep -E "$code_pattern") || true
+untracked_code=$(git ls-files --others | grep -E "$code_pattern") || true
 if [ -n "$untracked_code" ]; then
 	printf 'pre-push: untracked code or config files would be exercised by npm test but are not part of the pushed commit. Commit, stash, or remove them and push again:
 %s
