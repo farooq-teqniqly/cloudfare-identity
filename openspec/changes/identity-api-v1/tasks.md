@@ -1,0 +1,20 @@
+## 1. Foundation
+
+- [ ] 1.1 #7 Worker scaffold serves GET /api/version
+- [ ] 1.2 #8 D1 schema with enforced cardinalities
+
+## 2. Provisioning
+
+- [ ] 2.1 #9 Operator provisioning: register an application and its roles
+- [ ] 2.2 #10 Operator provisioning: add a login, user, and access
+
+## 3. Resolving a login
+
+- [ ] 3.1 #11 App credential gate returns 404 before token evaluation
+- [ ] 3.2 #12 Token verification against Access keys with caching
+- [ ] 3.3 #13 GET /v1/identity resolves a login to user and role
+
+## 4. Trainfree and deploy
+
+- [ ] 4.1 #14 Register Trainfree and load its identities with parity
+- [ ] 4.2 #15 Deploy pipeline verifies the deployed build stamp
