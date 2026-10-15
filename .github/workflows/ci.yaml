@@ -125,6 +125,9 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
+      - name: Build Worker
+        run: npm run build
+
       # Tests run here only for PRs that cannot read SONAR_TOKEN: fork PRs, and
       # Dependabot PRs (Dependabot-triggered runs get Dependabot secrets, not the
       # repository's). The sonarqube-analysis job, which runs the same tests with

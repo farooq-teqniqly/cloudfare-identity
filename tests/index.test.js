@@ -17,6 +17,23 @@ describe("worker.fetch", () => {
   });
 
   it.each([
+    ["Success", "/api/version", "GET", env],
+    ["NotFound", "/nope", "GET", env],
+    ["MethodNotAllowed", "/api/version", "POST", env],
+    ["Misconfigured", "/api/version", "GET", {}],
+  ])("%s_SetsCacheControlNoStore", async (_scenario, path, method, bindings) => {
+    // Arrange
+    const request = new Request(`https://identity.example${path}`, { method });
+    const logger = { warn: vi.fn() };
+
+    // Act
+    const response = await createWorker({ logger }).fetch(request, bindings);
+
+    // Assert
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each([
     ["UnknownPath", "/nope"],
     ["UnknownPathWithoutConfig", "/other"],
   ])("%s_ReturnsJsonNotFound", async (_scenario, path) => {

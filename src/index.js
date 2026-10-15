@@ -16,6 +16,25 @@ export function createWorker({ logger = console } = {}) {
     throw new TypeError("logger must have a warn function.");
   }
 
+  function route(request, env) {
+    const { pathname } = new URL(request.url);
+    if (pathname !== "/api/version") {
+      return jsonError(404, "Not found.");
+    }
+    if (request.method !== "GET") {
+      const response = jsonError(405, "Method not allowed.");
+      response.headers.set("Allow", "GET");
+      return response;
+    }
+
+    try {
+      return handleVersion(loadConfig(env));
+    } catch (error) {
+      logger.warn("invalid worker configuration", { message: error.message });
+      return jsonError(503, "Service is not configured.");
+    }
+  }
+
   return {
     /**
      * Routes requests to their handlers.
@@ -25,22 +44,9 @@ export function createWorker({ logger = console } = {}) {
      * @returns {Promise<Response>} The response; misconfiguration yields a JSON `503`.
      */
     async fetch(request, env) {
-      const { pathname } = new URL(request.url);
-      if (pathname !== "/api/version") {
-        return jsonError(404, "Not found.");
-      }
-      if (request.method !== "GET") {
-        const response = jsonError(405, "Method not allowed.");
-        response.headers.set("Allow", "GET");
-        return response;
-      }
-
-      try {
-        return handleVersion(loadConfig(env));
-      } catch (error) {
-        logger.warn("invalid worker configuration", { message: error.message });
-        return jsonError(503, "Service is not configured.");
-      }
+      const response = route(request, env);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
     },
   };
 }
