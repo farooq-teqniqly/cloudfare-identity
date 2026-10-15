@@ -17,12 +17,20 @@ describe("jsonError", () => {
   });
 
   it.each([
-    ["NonIntegerStatus", "404", "Not found."],
-    ["StatusBelow400", 200, "Not found."],
-    ["StatusAbove599", 600, "Not found."],
-  ])("%s_ThrowsRangeOrTypeError", (_scenario, status, message) => {
+    ["StringStatus", "404"],
+    ["NaNStatus", Number.NaN],
+    ["FractionalStatus", 404.5],
+  ])("%s_ThrowsTypeError", (_scenario, status) => {
     // Arrange / Act / Assert
-    expect(() => jsonError(status, message)).toThrow(/status/);
+    expect(() => jsonError(status, "Not found.")).toThrow(TypeError);
+  });
+
+  it.each([
+    ["StatusBelow400", 200],
+    ["StatusAbove599", 600],
+  ])("%s_ThrowsRangeError", (_scenario, status) => {
+    // Arrange / Act / Assert
+    expect(() => jsonError(status, "Not found.")).toThrow(RangeError);
   });
 
   it.each([

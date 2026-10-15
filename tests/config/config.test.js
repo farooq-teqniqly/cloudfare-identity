@@ -15,8 +15,10 @@ describe("loadConfig", () => {
 
   it.each([
     ["MissingEnv", undefined],
+    ["NullEnv", null],
     ["MissingBuildStamp", {}],
     ["EmptyBuildStamp", { BUILD_STAMP: "" }],
+    ["NonStringBuildStamp", { BUILD_STAMP: 7 }],
   ])("%s_ThrowsTypeError", (_scenario, env) => {
     // Arrange / Act / Assert
     expect(() => loadConfig(env)).toThrow(TypeError);
