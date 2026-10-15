@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Pre-push hook: run the full test suite before every push, not just the
+# Pre-push hook: run format:check, lint, build and the full test suite before every push, not just the
 # tests for the project touched by the local change. A fix scoped to one project can
 # silently break a test elsewhere (e.g. a mock keyed to an exact argument
 # value that a signature change no longer satisfies); the failure then surfaces only
@@ -25,7 +25,7 @@ empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
 #
 # Keep this in step with the allowlist in .github/workflows/ci.yaml. This is a
 # hand-maintained third copy (regex syntax) that verify-path-allowlists-sync does NOT check.
-code_pattern='^(src/|tests/|\.githooks/|\.github/(workflows|scripts)/)|^(package(-lock)?\.json|\.npmrc|\.nvmrc|\.editorconfig|vitest\.config\..*|eslint\.config\..*|\.prettierrc.*|\.prettierignore|sonar-project\.properties)$'
+code_pattern='^(src/|tests/|\.githooks/|\.github/(workflows|scripts)/)|^(package(-lock)?\.json|\.npmrc|\.nvmrc|\.editorconfig|vitest\.config\..*|eslint\.config\..*|\.prettierrc.*|\.prettierignore|sonar-project.properties|wrangler.jsonc)$'
 
 # Git passes the destination remote's name as $1 to pre-push -- use it rather than
 # hardcoding "origin", so a push to a differently-named or second remote resolves its
@@ -96,4 +96,9 @@ if [ -n "$untracked_code" ]; then
 	exit 1
 fi
 
+# Same gates as CI, cheapest first so a formatting or lint slip fails before the slower
+# build and test steps. Each is a whole-repo check; the diff-scoped versions run in pre-commit.
+npm run format:check
+npm run lint
+npm run build
 npm test

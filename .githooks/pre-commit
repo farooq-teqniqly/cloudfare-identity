@@ -5,6 +5,7 @@
 #      are re-staged so the commit contains the formatted result.
 #   2. lint staged workflow and shell files with actionlint and ShellCheck. Both are
 #      required tooling: staging a file they cover without them installed fails the commit.
+#   3. lint the staged JavaScript files with ESLint, after formatting.
 #
 set -e
 
@@ -106,3 +107,17 @@ printf '%s\n' "$staged" | while IFS= read -r file; do
 	node_modules/.bin/prettier --write --log-level warn "$file"
 	git add -- "$file"
 done
+
+# Lint staged JavaScript after formatting so ESLint sees the formatted content. Scoped to the
+# staged files: whole-repo lint runs in pre-push and CI.
+staged_js=$(git diff --cached --name-only --diff-filter=ACMR -- '*.js' '*.mjs' '*.cjs')
+[ -z "$staged_js" ] && exit 0
+# Build the argument list line by line so paths with spaces stay intact.
+set --
+while IFS= read -r file; do
+	[ -f "$file" ] && set -- "$@" "$file"
+done <<LIST
+$staged_js
+LIST
+[ "$#" -eq 0 ] && exit 0
+node_modules/.bin/eslint --no-warn-ignored "$@"
