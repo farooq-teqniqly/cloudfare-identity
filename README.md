@@ -34,6 +34,21 @@ If Vitest fails to start on Windows with "Cannot find native binding", install t
 
 One-time operator step, separate from deploys. Copy `.env.example` to `.env` and set `CLOUDFLARE_API_TOKEN` (needs D1 edit permission) and `CLOUDFLARE_ACCOUNT_ID`, then run `npm run provision`. It creates the `cloudfare-identity` database if absent and prints its identifier either way, so reruns are safe. Commit that identifier as `database_id` in `wrangler.jsonc`; it names the store and grants no access.
 
+## Registering an application
+
+Provisioning is an operator procedure, not an endpoint on the service. `registerApplication` in `src/provisioning/register-application.js` takes a D1 binding and registers an application (`name`, `audience`) with its `roles` in one D1 batch, so a failure leaves nothing behind:
+
+```js
+await registerApplication({
+  db: env.DB,
+  name: "Trainfree",
+  audience: "<Access application audience tag>",
+  roles: ["Administrator", "User"],
+});
+```
+
+It returns `{ applicationId, created, addedRoles }`. Re-running with the same values writes nothing; roles missing from an existing application are added; existing rows are never modified, so registering another application leaves the others untouched. A name or audience that belongs to a different application throws `ApplicationConflictError`. The application's credential is a Worker secret and is never written to the database, so it is set separately and not passed to this function.
+
 ## Releasing
 
 Push a tag of the form `vMAJOR.MINOR.PATCH` on a commit that is on `main` (for example `git tag v0.0.1 && git push origin v0.0.1`). The `Deploy to Cloudflare Workers` workflow then applies pending D1 migrations from `migrations/` to the remote database and deploys the Worker stamped with `VERSION` (the tag) and `COMMIT` (the 7-character commit hash). A tag off `main` fails before anything deploys, and other tag names start no deploy. A migration failure stops the pipeline before the Worker is deployed.
