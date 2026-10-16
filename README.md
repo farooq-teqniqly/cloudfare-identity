@@ -27,3 +27,7 @@ If Vitest fails to start on Windows with "Cannot find native binding", install t
 
 - `pre-commit` formats staged files with Prettier, then lints staged JavaScript with ESLint and staged workflows and shell scripts with actionlint and ShellCheck.
 - `pre-push` runs `npm run format:check`, `npm run lint`, `npm run build`, and `npm test`. A push that touches only docs skips them.
+
+## Provisioning the D1 database
+
+One-time operator step, separate from deploys. Copy `.env.example` to `.env` and set `CLOUDFLARE_API_TOKEN` (needs D1 edit permission) and `CLOUDFLARE_ACCOUNT_ID`, then run `npm run provision`. It creates the `cloudfare-identity` database if absent and prints its identifier either way, so reruns are safe. Commit that identifier as `database_id` in `wrangler.jsonc`; it names the store and grants no access.
