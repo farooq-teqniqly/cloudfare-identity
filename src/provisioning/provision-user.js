@@ -19,7 +19,7 @@ function validate(options) {
   if (options === null || typeof options !== "object") {
     throw new TypeError("options must be an object.");
   }
-  const { db, email, applicationName, roleName, newId } = options;
+  const { db, email, applicationName, roleName, newId, logger } = options;
   if (typeof db?.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("db must be a D1 database with prepare and batch functions.");
   }
@@ -32,6 +32,9 @@ function validate(options) {
   requireText(roleName, "roleName");
   if (newId !== undefined && typeof newId !== "function") {
     throw new TypeError("newId must be a function.");
+  }
+  if (logger !== undefined && typeof logger?.warn !== "function") {
+    throw new TypeError("logger must have a warn function.");
   }
 }
 
@@ -78,7 +81,8 @@ async function findAccessRoleId(db, userId, applicationId) {
  * second application only adds the access row. Existing rows are never modified.
  *
  * A new login and its user are written together with the access in one D1 batch, so a failure
- * leaves nothing behind and a retry starts clean.
+ * leaves nothing behind and a retry starts clean. A failed write is retried once with fresh reads,
+ * which reconciles a concurrent call that provisioned the same login or access first.
  *
  * @param {object} options - The provisioning request.
  * @param {{ prepare: Function, batch: Function }} options.db - The D1 database binding.
@@ -86,10 +90,12 @@ async function findAccessRoleId(db, userId, applicationId) {
  *   ignoring ASCII case.
  * @param {string} options.applicationName - The registered application to grant access to.
  * @param {string} options.roleName - The role, within that application, the user holds.
+ * @param {{ warn: Function }} [options.logger] - Receives a warning, with the failure, when
+ *   the single retry after a failed write begins.
  * @param {(prefix: string) => string} [options.newId] - Creates an identifier for a prefix.
  *   Defaults to `generateId`.
  * @returns {Promise<ProvisionUserResult>} What the call did.
- * @throws {TypeError} If `options`, `db`, `email`, `applicationName`, `roleName`, or `newId` is
+ * @throws {TypeError} If `options`, `db`, `email`, `applicationName`, `roleName`, `newId`, or `logger` is
  *   missing or of the wrong type, or if `email` has leading or trailing whitespace.
  * @throws {RangeError} If the application is not registered or the role is not one of its roles.
  * @throws {AccessConflictError} If the user already has access to the application with a
@@ -97,13 +103,37 @@ async function findAccessRoleId(db, userId, applicationId) {
  */
 export async function provisionUser(options) {
   validate(options);
-  const { db, email, applicationName, roleName, newId = generateId } = options;
+  const { db, email, applicationName, roleName, newId = generateId, logger } = options;
 
-  const { application_id: applicationId, role_id: roleId } = await findRole(
-    db,
-    applicationName,
-    roleName,
-  );
+  const role = await findRole(db, applicationName, roleName);
+  const request = { db, email, applicationName, newId, role };
+
+  try {
+    return await attemptProvisioning(request);
+  } catch (error) {
+    if (error instanceof AccessConflictError) {
+      throw error;
+    }
+    // The batch rolls back, so one retry is safe. It covers a concurrent call that won the race
+    // (the retry re-reads and reconciles) and a generated-id collision (the retry draws a fresh
+    // id). A second failure propagates.
+    warnAboutRetry(logger, { email, applicationName, roleName, error });
+    return attemptProvisioning(request);
+  }
+}
+
+// A broken logger must not turn a recoverable failure into a lost retry, and there is no
+// other channel left to report its own failure on.
+function warnAboutRetry(logger, fields) {
+  try {
+    logger?.warn("provisioning failed; retrying once", fields);
+  } catch {
+    // Intentionally ignored; see above.
+  }
+}
+
+async function attemptProvisioning({ db, email, applicationName, newId, role }) {
+  const { application_id: applicationId, role_id: roleId } = role;
   const existingUserId = await findLoginUserId(db, email);
   const created = existingUserId === undefined;
   const userId = existingUserId ?? newId(ID_PREFIXES.user);

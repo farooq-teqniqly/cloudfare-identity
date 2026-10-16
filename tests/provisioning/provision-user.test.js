@@ -167,6 +167,136 @@ describe("provisionUser", () => {
   });
 
   it.each([
+    [
+      "SameLoginOtherApplication",
+      { applicationName: "Taskflow", roleName: "User" },
+      { created: false, accessGranted: true },
+    ],
+    ["SameLoginSameAccess", {}, { created: false, accessGranted: false }],
+  ])("ConcurrentCallWinsRace_%s_ReusesWinnerAndReconciles", async (_scenario, loser, expected) => {
+    // Arrange
+    let hasRaced = false;
+    const racingDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        if (!hasRaced) {
+          hasRaced = true;
+          await provisionUser(ada());
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act
+    const result = await provisionUser(ada({ db: racingDb, ...loser }));
+
+    // Assert
+    const stored = await snapshot();
+    expect(result).toMatchObject(expected);
+    expect(stored.users).toHaveLength(1);
+    expect(stored.logins).toHaveLength(1);
+    expect(stored.access).toHaveLength(expected.accessGranted ? 2 : 1);
+  });
+
+  it("ConcurrentCallWinsRaceWithDifferentRole_ThrowsConflictAfterRetry", async () => {
+    // Arrange
+    let hasRaced = false;
+    const racingDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        if (!hasRaced) {
+          hasRaced = true;
+          await provisionUser(ada());
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act / Assert
+    await expect(provisionUser(ada({ db: racingDb, roleName: "User" }))).rejects.toThrow(
+      AccessConflictError,
+    );
+    expect((await snapshot()).access).toHaveLength(1);
+  });
+
+  it("FailedWrite_LogsWarningWithFailureAndRetriesOnce", async () => {
+    // Arrange
+    const warnings = [];
+    const logger = { warn: (message, fields) => warnings.push({ message, fields }) };
+    let attempts = 0;
+    const flakyDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("transient");
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act
+    const result = await provisionUser(ada({ db: flakyDb, logger }));
+
+    // Assert
+    expect(result).toMatchObject({ created: true, accessGranted: true });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].fields.error.message).toBe("transient");
+  });
+
+  it("LoggerThatThrows_StillRetriesAndProvisions", async () => {
+    // Arrange
+    const logger = {
+      warn: () => {
+        throw new Error("logger down");
+      },
+    };
+    let attempts = 0;
+    const flakyDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("transient");
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act
+    const result = await provisionUser(ada({ db: flakyDb, logger }));
+
+    // Assert
+    expect(result).toMatchObject({ created: true });
+  });
+
+  it("FailureOnBothAttempts_PropagatesSecondFailure", async () => {
+    // Arrange
+    let attempts = 0;
+    const brokenDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async () => {
+        attempts += 1;
+        throw new Error(`failure ${attempts}`);
+      },
+    };
+
+    // Act / Assert
+    await expect(provisionUser(ada({ db: brokenDb }))).rejects.toThrow("failure 2");
+  });
+
+  it.each([
+    ["NonObjectLogger", { logger: "nope" }],
+    ["LoggerWithoutWarn", { logger: {} }],
+  ])("%s_ThrowsTypeErrorNamingLogger", async (_scenario, overrides) => {
+    // Arrange
+    const options = ada(overrides);
+
+    // Act / Assert
+    await expect(provisionUser(options)).rejects.toThrow(/logger must/);
+  });
+
+  it.each([
     ["UnknownApplication", { applicationName: "Nope" }, /applicationName/],
     ["UnknownRole", { roleName: "Nope" }, /roleName/],
     ["RoleOfAnotherApplication", { roleName: "Auditor" }, /roleName/],
