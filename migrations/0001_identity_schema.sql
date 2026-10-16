@@ -3,6 +3,9 @@
 -- case variants (e.g. accented letters) remain distinct.
 -- Foreign keys use the default NO ACTION on purpose: deletes are intentionally restrictive,
 -- so offboarding must remove access rows (then logins/roles) before the parent row.
+-- Login cardinality: the schema guarantees a login belongs to exactly one user (NOT NULL FK)
+-- and a user has at most one login (UNIQUE). The write path must insert user and login
+-- atomically (one D1 batch) so no user exists without a login.
 CREATE TABLE applications (
   id TEXT PRIMARY KEY NOT NULL CHECK (
     length(id) = 10
