@@ -23,7 +23,9 @@ function validateRoles(roles) {
   if (!Array.isArray(roles)) {
     throw new TypeError("roles must be an array of role names.");
   }
-  roles.forEach((role) => requireText(role, "each role name"));
+  for (const role of roles) {
+    requireText(role, "each role name");
+  }
   const distinct = new Set(roles.map(foldAsciiCase));
   if (distinct.size !== roles.length) {
     throw new RangeError("roles must not repeat a name, ignoring ASCII case.");
@@ -111,8 +113,18 @@ export async function registerApplication(options) {
     // The batch rolls back, so one retry is safe. It covers a concurrent registration that won
     // the race (the retry re-reads and reconciles) and a generated-id collision (the retry
     // draws fresh ids). A second failure propagates.
-    logger?.warn("registration failed; retrying once", { name, audience, error });
+    warnAboutRetry(logger, { name, audience, error });
     return attemptRegistration({ db, name, audience, roles, newId });
+  }
+}
+
+// A broken logger must not turn a recoverable failure into a lost retry, and there is no
+// other channel left to report its own failure on.
+function warnAboutRetry(logger, fields) {
+  try {
+    logger?.warn("registration failed; retrying once", fields);
+  } catch {
+    // Intentionally ignored; see above.
   }
 }
 

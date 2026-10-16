@@ -41,6 +41,12 @@ const billing = () => ({
   newId: sequentialIds(),
 });
 
+const sparseRoles = () => {
+  const roles = new Array(2);
+  roles[1] = "User";
+  return roles;
+};
+
 describe("registerApplication", () => {
   it("NewApplication_StoresApplicationAndRolesAndReportsCreated", async () => {
     // Arrange
@@ -245,6 +251,33 @@ describe("registerApplication", () => {
     expect(warnings[0].fields.error).toBeInstanceOf(Error);
   });
 
+  it("LoggerThatThrows_StillRetriesAndRegisters", async () => {
+    // Arrange
+    const logger = {
+      warn: () => {
+        throw new Error("logger down");
+      },
+    };
+    let attempts = 0;
+    const newId = (prefix) => {
+      attempts += 1;
+      return attempts <= 2 ? `${prefix}-000001` : `${prefix}-0000${attempts + 10}`;
+    };
+
+    // Act
+    const result = await registerApplication({
+      db,
+      name: "Payroll",
+      audience: "payroll-aud",
+      roles: ["Clerk"],
+      newId,
+      logger,
+    });
+
+    // Assert
+    expect(result).toMatchObject({ created: true, addedRoles: ["Clerk"] });
+  });
+
   it("RolesDifferingOnlyByNonAsciiCase_AreTreatedAsDistinct", async () => {
     // Arrange
     const options = { ...billing(), roles: ["Éa", "éa"] };
@@ -257,25 +290,40 @@ describe("registerApplication", () => {
   });
 
   it.each([
-    ["MissingOptions", undefined],
-    ["MissingDb", { ...billing(), db: undefined }],
-    ["DbWithoutBatch", { ...billing(), db: { prepare: () => {} } }],
-    ["DbWithoutPrepare", { ...billing(), db: { batch: () => {} } }],
-    ["MissingName", { ...billing(), name: undefined }],
-    ["NonStringName", { ...billing(), name: 5 }],
-    ["BlankName", { ...billing(), name: "  " }],
-    ["MissingAudience", { ...billing(), audience: undefined }],
-    ["NonStringAudience", { ...billing(), audience: {} }],
-    ["BlankAudience", { ...billing(), audience: "\t" }],
-    ["MissingRoles", { ...billing(), roles: undefined }],
-    ["NonArrayRoles", { ...billing(), roles: "User" }],
-    ["NonStringRole", { ...billing(), roles: ["User", 3] }],
-    ["BlankRole", { ...billing(), roles: ["User", " "] }],
-    ["NonFunctionNewId", { ...billing(), newId: "nope" }],
-    ["LoggerWithoutWarn", { ...billing(), logger: {} }],
-  ])("%s_ThrowsTypeError", async (_scenario, options) => {
-    // Arrange / Act / Assert
+    ["MissingDb", { db: undefined }, /db must/],
+    ["DbWithoutBatch", { db: { prepare: () => {} } }, /db must/],
+    ["DbWithoutPrepare", { db: { batch: () => {} } }, /db must/],
+    ["MissingName", { name: undefined }, /name must/],
+    ["NonStringName", { name: 5 }, /name must/],
+    ["BlankName", { name: "  " }, /name must/],
+    ["MissingAudience", { audience: undefined }, /audience must/],
+    ["NonStringAudience", { audience: {} }, /audience must/],
+    ["BlankAudience", { audience: "	" }, /audience must/],
+    ["MissingRoles", { roles: undefined }, /roles must/],
+    ["NonArrayRoles", { roles: "User" }, /roles must/],
+    ["NonStringRole", { roles: ["User", 3] }, /role name/],
+    ["BlankRole", { roles: ["User", " "] }, /role name/],
+    ["SparseRoles", { roles: sparseRoles() }, /role name/],
+    ["NonFunctionNewId", { newId: "nope" }, /newId must/],
+    ["LoggerWithoutWarn", { logger: {} }, /logger must/],
+  ])("%s_ThrowsTypeErrorNamingTheParameter", async (_scenario, overrides, message) => {
+    // Arrange
+    const options = { ...billing(), ...overrides };
+
+    // Act / Assert
     await expect(registerApplication(options)).rejects.toThrow(TypeError);
+    await expect(registerApplication(options)).rejects.toThrow(message);
+  });
+
+  it("SparseRoles_LeavesDatabaseUnchanged", async () => {
+    // Arrange
+    const before = await snapshot();
+
+    // Act
+    await registerApplication({ ...billing(), roles: sparseRoles() }).catch(() => {});
+
+    // Assert
+    expect(await snapshot()).toEqual(before);
   });
 
   it("MissingOptions_ThrowsTypeErrorNamingOptions", async () => {
