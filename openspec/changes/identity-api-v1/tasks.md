@@ -1,6 +1,6 @@
 ## 1. Foundation
 
-- [ ] 1.1 #7 Worker scaffold serves GET /api/version
+- [x] 1.1 #7 Worker scaffold serves GET /api/version
 - [ ] 1.2 #8 D1 schema with enforced cardinalities
 
 ## 2. Provisioning
@@ -17,4 +17,4 @@
 ## 4. Trainfree and deploy
 
 - [ ] 4.1 #14 Register Trainfree and load its identities with parity
-- [ ] 4.2 #15 Deploy pipeline verifies the deployed build stamp
+- [x] 4.2 #15 Deploy pipeline verifies the deployed build stamp
