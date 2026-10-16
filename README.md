@@ -41,3 +41,25 @@ Push a tag of the form `vMAJOR.MINOR.PATCH` on a commit that is on `main` (for e
 The repository needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` secrets; the pipeline names whichever is missing. The token needs Workers edit and D1 edit permission.
 
 After deploying, the workflow polls the live `/api/version` (24 attempts, 10 seconds apart) and fails unless it reports the version and commit just deployed; the failure names the expected stamp and the last one reported. Set the `APP_BASE_URL` repository variable to verify a custom hostname instead of the `workers.dev` URL. If Cloudflare Access fronts the origin, also set the `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` secrets; both are sent as a service token, and neither is needed otherwise. To check a deployed build by hand: `BASE_URL=... EXPECTED_VERSION=v0.0.1 EXPECTED_COMMIT=abc1234 node scripts/verify-stamp.js`.
+
+## Locking down public access
+
+A deployed Worker is reachable by anyone at its `workers.dev` URL until Cloudflare Access is put in front of it. This service decides who may sign in, so gate it at the edge with a service-token-only Access application. The app-credential gate and token verification inside the Worker stay in place as a second layer. One-time setup in the Cloudflare dashboard (Zero Trust):
+
+1. **Service token.** Under Access controls, Service credentials, create a service token named `cloudfare-identity`. Copy the client ID and secret now; Cloudflare shows the secret only once.
+2. **Policy.** Under Access controls, Policies, create a policy named `cloudfare-identity` with the action **Service Auth** and one Include rule, **Service Token**, selecting the token from step 1. Naming the specific token (not "Any Access service token") keeps other services' tokens out.
+3. **Application.** Under Access controls, Applications, create a **Self-hosted** application named `cloudfare-identity` whose domain is the Worker's hostname (for example `cloudfare-identity.<account>.workers.dev`). Attach the policy from step 2 and no other.
+4. **Repository secrets.** Set `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` to the token from step 1 so the deploy workflow's verify step can reach the gated endpoint. If the application uses a custom hostname instead of `workers.dev`, also set the `APP_BASE_URL` repository variable to it. A gated origin without these secrets fails the verify step after its retries, although the Worker is already deployed by then.
+5. **Check.** An anonymous request, including from a browser, returns `403` with the Cloudflare Access error page:
+
+   ```
+   curl -i https://<hostname>/api/version
+   ```
+
+   With the token it returns the build stamp:
+
+   ```
+   curl -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" https://<hostname>/api/version
+   ```
+
+A browser is expected to get `403`: Service Auth never offers a login page. To allow a person to open the endpoint in a browser, add a second policy with the **Allow** action that includes their email. Every caller (each app, and CI) then needs its own service token; to add a caller, create a token and add it to the policy's Include rules. Creating the application through the API instead needs an API token with Access Apps and Policies edit permission, which the deploy token does not have.
