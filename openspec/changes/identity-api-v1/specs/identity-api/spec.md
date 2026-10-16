@@ -296,6 +296,14 @@ two callers already use separate audiences, so they are separate applications he
   `ADMIN_INTERNAL_KEY` for `Trainfree.Admin`, matching Trainfree today so its deployed
   secrets are reused without rotation. A code-level map from application name to secret
   name resolves it; the name is not derived from the audience.
+- **Operator runner uses wrangler remote bindings over a D1 REST adapter.** The runner
+  opens a remote `env.DB` via `getPlatformProxy` with a dedicated operator wrangler
+  config, so it runs the same `prepare`/`batch` code as the Worker, and `batch()` is
+  documented as transactional. A REST adapter would need hand-built `prepare`/`batch`,
+  and the REST endpoint's atomicity is not documented. The REST route becomes right if
+  wrangler remote bindings stop being supported for D1. The operator config is separate
+  from `wrangler.jsonc` so tests never reach production. The input JSON is git-ignored,
+  so no identity data is committed.
 - **Header names, and the table and column names, are left to implementation.** The spec
   fixes behavior; `tasks.md` and the code choose names.
 
