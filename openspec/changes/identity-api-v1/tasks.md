@@ -1,7 +1,7 @@
 ## 1. Foundation
 
 - [x] 1.1 #7 Worker scaffold serves GET /api/version
-- [ ] 1.2 #8 D1 schema with enforced cardinalities
+- [x] 1.2 #8 D1 schema with enforced cardinalities
 
 ## 2. Provisioning
 
