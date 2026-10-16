@@ -1,10 +1,12 @@
+# deployment Specification
+
 ## Purpose
 
 Defines how the identity service's data store is provisioned and how a release is
 stamped, deployed, and verified, so the live build is always identifiable and a deploy
 cannot silently run an unknown or half-configured build.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: The data store can be provisioned repeatably
 The repository SHALL provide an operator command that provisions the service's data
@@ -94,46 +96,3 @@ deploy that did not take effect must fail loudly instead of looking successful.
 #### Scenario: Required secret is missing
 - **WHEN** a Cloudflare credential the pipeline needs is not configured
 - **THEN** the pipeline fails with a message naming the missing secret
-
-## Decisions
-
-- Chose tag-driven stamping (`vX.Y.Z` plus short commit, injected at deploy) over a
-  stamp committed in the repo or a Cloudflare-assigned version id: the tag is the
-  release name already used in Trainfree, nothing needs a commit to bump, and the commit
-  ties the build to exact source. A Cloudflare version id would be right if releases were
-  ever cut outside git.
-- Replaced the single `build` field with `version` and `commit` while keeping
-  `versions`. The endpoint therefore reports the build and the served contract versions,
-  as the identity-api-v1 version requirement states. That requirement's wording
-  ("build stamp") is updated in this change's tasks so the two specs agree.
-- Dropped the Worker's default stamp. Trainfree reports `local` when its vars are absent;
-  here a missing stamp is a 503 in any deployed Worker and `local` appears only under local
-  development, so a pipeline that forgot to stamp is caught by the verify step instead of
-  passing. The `local` path would be unnecessary if tests always supplied a stamp.
-- Committed the data-store identifier rather than injecting it at deploy: it is an
-  identifier, not a secret, and a committed value keeps local and CI configuration the
-  same. Injection would be right if several environments each needed a different store.
-- Provisioning is a one-time operator script, separate from the deploy pipeline, so the
-  pipeline's credential never needs permission to create stores. Folding it into the
-  pipeline would be right if environments were created on demand.
-- Verification uses an Access service token only if Access fronts the deployed origin;
-  whether it does is not decided here, so the verify step takes optional credentials and
-  sends them when supplied.
-
-## Requirement coverage
-
-Anchor: milestone #1 (Identity API v1)
-
-| # | Anchor requirement | Covered by |
-|---|--------------------|-----------|
-| 1 | A person has one login and can be given access to many apps, with a role in each | Not covered - data model belongs to the D1 schema task (#8) |
-| 2 | Identity holds Trainfree's who-may-sign-in and role data, returned with parity | Not covered - Trainfree load task (#14) |
-| 3 | Unrecognized or invalid logins are refused as Trainfree refuses them | Not covered - resolve-a-login tasks (#11 to #13) |
-| 4 | Taskflow and future apps can register and resolve without Trainfree | Not covered - provisioning and resolve tasks (#9, #10, #13) |
-| 5 | Releasing Trainfree does not change identity, and vice versa | Req: A release is identified by its tag and commit; Req: The deploy pipeline migrates, deploys, and verifies |
-| 6 | Stand-alone identity service | Not covered - service behavior tasks (#11 to #13) |
-| 7 | Its own data store | Req: The data store can be provisioned repeatably |
-| 8 | A way for each app to identify itself | Not covered - credential gate task (#11) |
-| 9 | Parity with Trainfree's identity behavior | Not covered - resolve and load tasks (#13, #14) |
-| 10 | Independent versioning, callers can tell which version is live | Req: A release is identified by its tag and commit; Req: The live build is discoverable |
-| 11 | Standing up and deploying the service | Req: The data store can be provisioned repeatably; Req: The deploy pipeline migrates, deploys, and verifies |
