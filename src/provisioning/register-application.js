@@ -31,7 +31,10 @@ function validateRoles(roles) {
 }
 
 function validate(options) {
-  const { db, name, audience, roles, newId, logger } = options ?? {};
+  if (options === null || typeof options !== "object") {
+    throw new TypeError("options must be an object.");
+  }
+  const { db, name, audience, roles, newId, logger } = options;
   if (typeof db?.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("db must be a D1 database with prepare and batch functions.");
   }
@@ -84,8 +87,8 @@ function resolveExisting(collisions, name) {
  * @param {string} options.name - The application name, unique ignoring ASCII case.
  * @param {string} options.audience - The Access audience tag, unique ignoring ASCII case.
  * @param {string[]} options.roles - The role names to ensure exist, which may be empty.
- * @param {{ warn: Function }} [options.logger] - Receives a warning when a concurrent
- *   registration forces a retry.
+ * @param {{ warn: Function }} [options.logger] - Receives a warning, with the failure, when
+ *   the single retry after a failed write begins.
  * @param {(prefix: string) => string} [options.newId] - Creates an identifier for a prefix.
  *   Defaults to `generateId`.
  * @returns {Promise<RegisterApplicationResult>} What the call did.
@@ -105,13 +108,10 @@ export async function registerApplication(options) {
     if (error instanceof ApplicationConflictError) {
       throw error;
     }
-    // A concurrent registration can win between the lookup and the batch; the batch rolls
-    // back, so one retry sees the winner and reconciles with it.
-    const collisions = await findCollisions(db, name, audience);
-    if (collisions.length === 0) {
-      throw error;
-    }
-    logger?.warn("registration raced with a concurrent writer; retrying", { name, audience });
+    // The batch rolls back, so one retry is safe. It covers a concurrent registration that won
+    // the race (the retry re-reads and reconciles) and a generated-id collision (the retry
+    // draws fresh ids). A second failure propagates.
+    logger?.warn("registration failed; retrying once", { name, audience, error });
     return attemptRegistration({ db, name, audience, roles, newId });
   }
 }

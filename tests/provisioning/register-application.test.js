@@ -218,6 +218,33 @@ describe("registerApplication", () => {
     expect((await snapshot()).applications).toHaveLength(1);
   });
 
+  it("GeneratedIdCollidesWithExistingRow_RetriesWithFreshIdsAndLogsFirstFailure", async () => {
+    // Arrange
+    await registerApplication(billing());
+    const warnings = [];
+    const logger = { warn: (message, fields) => warnings.push({ message, fields }) };
+    let attempts = 0;
+    const newId = (prefix) => {
+      attempts += 1;
+      return attempts <= 2 ? `${prefix}-000001` : `${prefix}-0000${attempts + 10}`;
+    };
+
+    // Act
+    const result = await registerApplication({
+      db,
+      name: "Payroll",
+      audience: "payroll-aud",
+      roles: ["Clerk"],
+      newId,
+      logger,
+    });
+
+    // Assert
+    expect(result).toMatchObject({ created: true, addedRoles: ["Clerk"] });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].fields.error).toBeInstanceOf(Error);
+  });
+
   it("RolesDifferingOnlyByNonAsciiCase_AreTreatedAsDistinct", async () => {
     // Arrange
     const options = { ...billing(), roles: ["Éa", "éa"] };
@@ -249,6 +276,11 @@ describe("registerApplication", () => {
   ])("%s_ThrowsTypeError", async (_scenario, options) => {
     // Arrange / Act / Assert
     await expect(registerApplication(options)).rejects.toThrow(TypeError);
+  });
+
+  it("MissingOptions_ThrowsTypeErrorNamingOptions", async () => {
+    // Arrange / Act / Assert
+    await expect(registerApplication(undefined)).rejects.toThrow(/options/);
   });
 
   it("RolesDuplicatedIgnoringCase_ThrowsRangeError", async () => {
