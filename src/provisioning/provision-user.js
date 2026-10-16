@@ -106,19 +106,20 @@ export async function provisionUser(options) {
   const { db, email, applicationName, roleName, newId = generateId, logger } = options;
 
   const role = await findRole(db, applicationName, roleName);
-  const request = { db, email, applicationName, newId, role };
 
   try {
-    return await attemptProvisioning(request);
+    return await attemptProvisioning({ db, email, applicationName, newId, role });
   } catch (error) {
     if (error instanceof AccessConflictError) {
       throw error;
     }
     // The batch rolls back, so one retry is safe. It covers a concurrent call that won the race
     // (the retry re-reads and reconciles) and a generated-id collision (the retry draws a fresh
-    // id). A second failure propagates.
+    // id). A second failure propagates. The role is resolved again because a rename between
+    // attempts must not grant a role that no longer matches roleName.
     warnAboutRetry(logger, { email, applicationName, roleName, error });
-    return attemptProvisioning(request);
+    const freshRole = await findRole(db, applicationName, roleName);
+    return attemptProvisioning({ db, email, applicationName, newId, role: freshRole });
   }
 }
 

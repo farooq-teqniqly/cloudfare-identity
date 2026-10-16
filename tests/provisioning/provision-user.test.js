@@ -219,6 +219,26 @@ describe("provisionUser", () => {
     expect((await snapshot()).access).toHaveLength(1);
   });
 
+  it("RoleRenamedAfterFailedWrite_RetryThrowsRangeErrorAndGrantsNothing", async () => {
+    // Arrange
+    let attempts = 0;
+    const renamingDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        attempts += 1;
+        if (attempts === 1) {
+          await db.prepare("UPDATE roles SET name = 'Owner' WHERE name = 'Administrator'").run();
+          throw new Error("transient");
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act / Assert
+    await expect(provisionUser(ada({ db: renamingDb }))).rejects.toThrow(RangeError);
+    expect((await snapshot()).access).toHaveLength(0);
+  });
+
   it("FailedWrite_LogsWarningWithFailureAndRetriesOnce", async () => {
     // Arrange
     const warnings = [];
