@@ -49,6 +49,21 @@ await registerApplication({
 
 It returns `{ applicationId, created, addedRoles }`. Re-running with the same values writes nothing; roles missing from an existing application are added; existing rows are never modified, so registering another application leaves the others untouched. A name or audience that belongs to a different application throws `ApplicationConflictError`. The application's credential is a Worker secret and is never written to the database, so it is set separately and not passed to this function.
 
+## Adding a user
+
+Also an operator procedure. Register the application and its roles first, then call `provisionUser` in `src/provisioning/provision-user.js`. It adds a user's Cloudflare Access login (the email) and their access to one application with one role:
+
+```js
+await provisionUser({
+  db: env.DB,
+  email: "ada@example.com",
+  applicationName: "Trainfree",
+  roleName: "Administrator",
+});
+```
+
+It returns `{ userId, created, accessGranted }`. A new login, its user, and the access are written in one D1 batch, so a failure leaves nothing behind and a retry starts clean. Re-running with the same values writes nothing. To give an existing user another application, call it again with that application and role; the existing login is reused and only the access row is added. Emails match ignoring ASCII case. An unregistered application or a role the application does not have throws `RangeError`, and existing access with a different role throws `AccessConflictError` (existing rows are never modified). The login's provider name is the shared `ACCESS_PROVIDER_NAME` constant in `src/identity/provider.js`, which lookup uses too.
+
 ## Releasing
 
 Push a tag of the form `vMAJOR.MINOR.PATCH` on a commit that is on `main` (for example `git tag v0.0.1 && git push origin v0.0.1`). The `Deploy to Cloudflare Workers` workflow then applies pending D1 migrations from `migrations/` to the remote database and deploys the Worker stamped with `VERSION` (the tag) and `COMMIT` (the 7-character commit hash). A tag off `main` fails before anything deploys, and other tag names start no deploy. A migration failure stops the pipeline before the Worker is deployed.
