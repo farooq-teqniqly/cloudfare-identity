@@ -197,6 +197,20 @@ describe("identity schema", () => {
     expect(row.updated_at).toBe("2999-01-01T00:00:00.001Z");
   });
 
+  it.each(TABLES)("%sRowWithMalformedUpdatedAt_IsRefused", async (table) => {
+    // Arrange
+    await addApplication("APP-AAAAAA");
+    await addRole("ROL-111111", "APP-AAAAAA", "User");
+    await addUser("USR-111111");
+    await addLogin("USR-111111", "cloudflare-access", "a@example.com");
+    await addAccess("USR-111111", "APP-AAAAAA", "ROL-111111");
+
+    // Act / Assert
+    await expect(run(`UPDATE ${table} SET updated_at = 'not-a-timestamp'`)).rejects.toThrow(
+      /CHECK/,
+    );
+  });
+
   it.each([
     ["ApplicationWithWrongPrefix", () => addApplication("USR-111111")],
     ["ApplicationWithShortSuffix", () => addApplication("APP-11111")],

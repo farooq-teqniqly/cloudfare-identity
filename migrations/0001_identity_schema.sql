@@ -8,7 +8,9 @@ CREATE TABLE applications (
   name TEXT NOT NULL UNIQUE CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
   audience TEXT NOT NULL UNIQUE CHECK (length(trim(audience, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
+    updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
+  )
 );
 
 CREATE TABLE roles (
@@ -21,7 +23,9 @@ CREATE TABLE roles (
   application_id TEXT NOT NULL REFERENCES applications (id),
   name TEXT NOT NULL CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
+    updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
+  ),
   UNIQUE (application_id, name),
   UNIQUE (id, application_id)
 );
@@ -34,7 +38,9 @@ CREATE TABLE users (
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
+    updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
+  )
 );
 
 CREATE TABLE logins (
@@ -42,7 +48,9 @@ CREATE TABLE logins (
   provider_name TEXT NOT NULL CHECK (length(trim(provider_name, char(9, 10, 11, 12, 13, 32))) > 0),
   provider_identifier TEXT NOT NULL CHECK (length(trim(provider_identifier, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
+    updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
+  ),
   PRIMARY KEY (provider_name, provider_identifier)
 );
 
@@ -51,7 +59,9 @@ CREATE TABLE access (
   application_id TEXT NOT NULL REFERENCES applications (id),
   role_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
+    updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
+  ),
   PRIMARY KEY (user_id, application_id),
   FOREIGN KEY (role_id, application_id) REFERENCES roles (id, application_id)
 );
