@@ -1,0 +1,5 @@
+# Local wrangler dev overrides. Optional: copy to .dev.vars; never commit real values.
+# npm run dev already sets ENVIRONMENT=local, which makes VERSION and COMMIT report "local".
+# ENVIRONMENT=local
+# VERSION=v0.0.1
+# COMMIT=abc1234
