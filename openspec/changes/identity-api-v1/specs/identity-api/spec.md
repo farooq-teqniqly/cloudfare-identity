@@ -24,7 +24,10 @@ copy to be maintained and kept consistent.
 ### Requirement: Logins, users, applications, roles, and access are modeled explicitly
 The data store SHALL hold logins, users, applications, roles, and per-application access
 with these rules:
-- A login belongs to exactly one user, and a user has exactly one login.
+- A login belongs to exactly one user, and a user has exactly one login. The schema
+  guarantees a login has exactly one user (NOT NULL foreign key) and a user has at most one
+  login (UNIQUE); the write path SHALL create the user and its login together in one
+  atomic D1 batch so no user exists without a login.
 - A login is unique by its provider name and provider identifier together.
 - A role belongs to exactly one application, and a role name is unique only within its
   application, so the same role name in two applications is two separate roles.

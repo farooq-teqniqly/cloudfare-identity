@@ -14,6 +14,7 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "migrations/**"
       - ".githooks/**"
       - ".github/workflows/**"
       - ".github/scripts/**"
@@ -64,6 +65,7 @@ jobs:
             code:
               - "src/**"
               - "tests/**"
+              - "migrations/**"
               - ".githooks/**"
               - ".github/workflows/**"
               - ".github/scripts/**"
