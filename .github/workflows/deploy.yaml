@@ -82,3 +82,24 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.151.0"
           command: deploy --var VERSION:${{ steps.stamp.outputs.version }} --var COMMIT:${{ steps.stamp.outputs.commit }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: ".nvmrc"
+
+      # Fails the job unless the live /api/version reports the stamp just deployed. The
+      # script bounds itself (24 attempts, 10 seconds apart); the step timeout is a
+      # backstop for a request that hangs. APP_BASE_URL (repository variable) wins over the
+      # workers.dev URL wrangler reports, since Access may front a custom hostname instead.
+      # The Access service token is optional and sent only when both secrets are set.
+      - name: Verify deployed version
+        timeout-minutes: 10
+        env:
+          BASE_URL: ${{ vars.APP_BASE_URL || steps.deploy.outputs.deployment-url }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          EXPECTED_VERSION: ${{ steps.stamp.outputs.version }}
+          EXPECTED_COMMIT: ${{ steps.stamp.outputs.commit }}
+        run: node scripts/verify-stamp.js
