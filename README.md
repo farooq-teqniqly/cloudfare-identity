@@ -17,6 +17,8 @@ CloudFare Identity achieves access to many applications from a single login.
 
 Before pushing, also run `npm run lint` and `npm run format:check`. `npm run build` does a Wrangler dry-run bundle of the Worker.
 
+Local `wrangler dev` overrides are optional; see `.dev.vars.example`.
+
 Unit tests never touch the network or a real D1 database; dependencies are injected.
 
 If Vitest fails to start on Windows with "Cannot find native binding", install the missing optional binary without changing the lockfile: `npm install --no-save @rolldown/binding-win32-x64-msvc@<version>`, using the version `npm ls rolldown` reports.
