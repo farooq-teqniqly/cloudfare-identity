@@ -24,6 +24,10 @@ function validate(options) {
     throw new TypeError("db must be a D1 database with prepare and batch functions.");
   }
   requireText(email, "email");
+  // A stored login with stray whitespace is a distinct identifier that no Access token matches.
+  if (email !== email.trim()) {
+    throw new TypeError("email must not have leading or trailing whitespace.");
+  }
   requireText(applicationName, "applicationName");
   requireText(roleName, "roleName");
   if (newId !== undefined && typeof newId !== "function") {
@@ -86,7 +90,7 @@ async function findAccessRoleId(db, userId, applicationId) {
  *   Defaults to `generateId`.
  * @returns {Promise<ProvisionUserResult>} What the call did.
  * @throws {TypeError} If `options`, `db`, `email`, `applicationName`, `roleName`, or `newId` is
- *   missing or of the wrong type.
+ *   missing or of the wrong type, or if `email` has leading or trailing whitespace.
  * @throws {RangeError} If the application is not registered or the role is not one of its roles.
  * @throws {AccessConflictError} If the user already has access to the application with a
  *   different role.

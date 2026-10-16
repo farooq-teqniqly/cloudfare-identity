@@ -111,6 +111,21 @@ describe("provisionUser", () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  it("RerunWithApplicationAndRoleNamesDifferingByCase_ChangesNothing", async () => {
+    // Arrange
+    await provisionUser(ada());
+    const before = await snapshot();
+
+    // Act
+    const result = await provisionUser(
+      ada({ applicationName: "BILLING", roleName: "administrator" }),
+    );
+
+    // Assert
+    expect(result).toMatchObject({ created: false, accessGranted: false });
+    expect(await snapshot()).toEqual(before);
+  });
+
   it("ExistingUserGrantedSecondApplication_AddsOnlyAccessWithItsOwnRole", async () => {
     // Arrange
     const first = await provisionUser(ada());
@@ -173,6 +188,8 @@ describe("provisionUser", () => {
     ["MissingEmail", { email: undefined }, /email must/],
     ["NonStringEmail", { email: 5 }, /email must/],
     ["BlankEmail", { email: " " }, /email must/],
+    ["EmailWithLeadingWhitespace", { email: " ada@example.com" }, /email must/],
+    ["EmailWithTrailingWhitespace", { email: "ada@example.com " }, /email must/],
     ["MissingApplicationName", { applicationName: undefined }, /applicationName must/],
     ["BlankApplicationName", { applicationName: " " }, /applicationName must/],
     ["MissingRoleName", { roleName: undefined }, /roleName must/],
