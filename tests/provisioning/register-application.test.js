@@ -253,6 +253,7 @@ describe("registerApplication", () => {
 
   it("LoggerThatThrows_StillRetriesAndRegisters", async () => {
     // Arrange
+    await registerApplication(billing());
     const logger = {
       warn: () => {
         throw new Error("logger down");
