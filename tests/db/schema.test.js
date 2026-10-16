@@ -94,9 +94,7 @@ describe("identity schema", () => {
     await addRole("ROL-111111", "APP-AAAAAA", "User");
 
     // Act / Assert
-    await expect(addRole("ROL-222222", "APP-AAAAAA", "User")).rejects.toThrow(
-      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
-    );
+    await expect(addRole("ROL-222222", "APP-AAAAAA", "User")).rejects.toThrow(/UNIQUE/);
   });
 
   it("RoleFromAnotherApplication_IsRefused", async () => {
@@ -108,7 +106,7 @@ describe("identity schema", () => {
 
     // Act / Assert
     await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-BBBBBB")).rejects.toThrow(
-      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+      /FOREIGN KEY/,
     );
     expect(await count("access")).toBe(0);
   });
@@ -120,7 +118,7 @@ describe("identity schema", () => {
 
     // Act / Assert
     await expect(addLogin("USR-111111", "cloudflare-access", "b@example.com")).rejects.toThrow(
-      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+      /UNIQUE/,
     );
   });
 
@@ -132,7 +130,7 @@ describe("identity schema", () => {
 
     // Act / Assert
     await expect(addLogin("USR-222222", "cloudflare-access", "a@example.com")).rejects.toThrow(
-      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+      /UNIQUE/,
     );
   });
 
@@ -158,9 +156,7 @@ describe("identity schema", () => {
     await addAccess("USR-111111", "APP-AAAAAA", "ROL-111111");
 
     // Act / Assert
-    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-222222")).rejects.toThrow(
-      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
-    );
+    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-222222")).rejects.toThrow(/UNIQUE/);
   });
 
   it.each([
@@ -187,6 +183,20 @@ describe("identity schema", () => {
     expect(Date.parse(row.updated_at)).toBeGreaterThan(Date.now() - 60_000);
   });
 
+  it("UpdateWhenUpdatedAtIsAhead_AdvancesUpdatedAtPastPreviousValue", async () => {
+    // Arrange
+    const future = "2999-01-01T00:00:00.000Z";
+    await addUser("USR-111111");
+    await run("UPDATE users SET updated_at = ?", future);
+
+    // Act
+    await run("UPDATE users SET id = id");
+
+    // Assert
+    const row = await db.prepare("SELECT updated_at FROM users").first();
+    expect(row.updated_at).toBe("2999-01-01T00:00:00.001Z");
+  });
+
   it.each([
     ["ApplicationWithWrongPrefix", () => addApplication("USR-111111")],
     ["ApplicationWithShortSuffix", () => addApplication("APP-11111")],
@@ -194,6 +204,15 @@ describe("identity schema", () => {
     ["ApplicationWithLowercaseSuffix", () => addApplication("APP-abcdef")],
     ["ApplicationWithExcludedLetter", () => addApplication("APP-11111I")],
     ["ApplicationWithExcludedLetterL", () => addApplication("APP-11111L")],
+    ["ApplicationWithNulSuffix", () => addApplication("APP-111111\u0000x")],
+    ["UserWithNulSuffix", () => addUser("USR-111111\u0000x")],
+    [
+      "RoleWithNulSuffix",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await addRole("ROL-111111\u0000x", "APP-AAAAAA", "User");
+      },
+    ],
     ["UserWithWrongPrefix", () => addUser("APP-111111")],
     ["UserWithExcludedLetter", () => addUser("USR-11111U")],
     [
@@ -262,6 +281,33 @@ describe("identity schema", () => {
           "",
           "aud",
         ),
+      /CHECK/,
+    ],
+    [
+      "TabOnlyApplicationAudience",
+      () =>
+        run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-AAAAAA",
+          "name",
+          "\t\n",
+        ),
+      /CHECK/,
+    ],
+    [
+      "TabOnlyRoleName",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await addRole("ROL-111111", "APP-AAAAAA", "\t");
+      },
+      /CHECK/,
+    ],
+    [
+      "TabOnlyProviderIdentifier",
+      async () => {
+        await addUser("USR-111111");
+        await addLogin("USR-111111", "cloudflare-access", "\t");
+      },
       /CHECK/,
     ],
     [

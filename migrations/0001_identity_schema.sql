@@ -1,11 +1,12 @@
 CREATE TABLE applications (
   id TEXT PRIMARY KEY NOT NULL CHECK (
     length(id) = 10
+    AND instr(id, char(0)) = 0
     AND id GLOB 'APP-*'
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
-  name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
-  audience TEXT NOT NULL UNIQUE CHECK (length(trim(audience)) > 0),
+  name TEXT NOT NULL UNIQUE CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
+  audience TEXT NOT NULL UNIQUE CHECK (length(trim(audience, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
@@ -13,11 +14,12 @@ CREATE TABLE applications (
 CREATE TABLE roles (
   id TEXT PRIMARY KEY NOT NULL CHECK (
     length(id) = 10
+    AND instr(id, char(0)) = 0
     AND id GLOB 'ROL-*'
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
   application_id TEXT NOT NULL REFERENCES applications (id),
-  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  name TEXT NOT NULL CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   UNIQUE (application_id, name),
@@ -27,6 +29,7 @@ CREATE TABLE roles (
 CREATE TABLE users (
   id TEXT PRIMARY KEY NOT NULL CHECK (
     length(id) = 10
+    AND instr(id, char(0)) = 0
     AND id GLOB 'USR-*'
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
@@ -36,8 +39,8 @@ CREATE TABLE users (
 
 CREATE TABLE logins (
   user_id TEXT NOT NULL UNIQUE REFERENCES users (id),
-  provider_name TEXT NOT NULL CHECK (length(trim(provider_name)) > 0),
-  provider_identifier TEXT NOT NULL CHECK (length(trim(provider_identifier)) > 0),
+  provider_name TEXT NOT NULL CHECK (length(trim(provider_name, char(9, 10, 11, 12, 13, 32))) > 0),
+  provider_identifier TEXT NOT NULL CHECK (length(trim(provider_identifier, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   PRIMARY KEY (provider_name, provider_identifier)
@@ -58,7 +61,10 @@ AFTER UPDATE ON applications
 WHEN NEW.updated_at = OLD.updated_at
 BEGIN
   UPDATE applications
-  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  SET updated_at = max(
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds')
+  )
   WHERE rowid = NEW.rowid;
 END;
 
@@ -67,7 +73,10 @@ AFTER UPDATE ON roles
 WHEN NEW.updated_at = OLD.updated_at
 BEGIN
   UPDATE roles
-  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  SET updated_at = max(
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds')
+  )
   WHERE rowid = NEW.rowid;
 END;
 
@@ -76,7 +85,10 @@ AFTER UPDATE ON users
 WHEN NEW.updated_at = OLD.updated_at
 BEGIN
   UPDATE users
-  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  SET updated_at = max(
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds')
+  )
   WHERE rowid = NEW.rowid;
 END;
 
@@ -85,7 +97,10 @@ AFTER UPDATE ON logins
 WHEN NEW.updated_at = OLD.updated_at
 BEGIN
   UPDATE logins
-  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  SET updated_at = max(
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds')
+  )
   WHERE rowid = NEW.rowid;
 END;
 
@@ -94,6 +109,9 @@ AFTER UPDATE ON access
 WHEN NEW.updated_at = OLD.updated_at
 BEGIN
   UPDATE access
-  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  SET updated_at = max(
+    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds')
+  )
   WHERE rowid = NEW.rowid;
 END;
