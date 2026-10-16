@@ -244,12 +244,16 @@ match the ones deployed.
 - **THEN** every `/v1` request and response that worked before still works unchanged
 
 ### Requirement: Trainfree is registered and its identities are loaded with parity
-Trainfree SHALL be registered as an application with its existing roles (Administrator,
-User), and its existing logins, users, and roles SHALL be loaded so that each login
-resolves to the same `userId`, `email`, and role that Trainfree returns today. The load
-SHALL be repeatable without creating duplicates.
+Trainfree SHALL be registered as two applications, `Trainfree.Admin` and
+`Trainfree.Workout`, each with its own audience, credential, and roles (Administrator,
+User). `Trainfree.Admin` is registered first; `Trainfree.Workout` is registered once its
+Access application and audience exist. Trainfree's existing logins, users, and roles
+SHALL be loaded so that each login resolves, as each calling application, to the same
+`userId`, `email`, and role that Trainfree returns today. The load SHALL be repeatable
+without creating duplicates.
 **Rationale**: Trainfree stores `userId` as an owner column, so a changed id would
-orphan existing data, and the move must not change who can sign in or in what role.
+orphan existing data, and the move must not change who can sign in or in what role. Its
+two callers already use separate audiences, so they are separate applications here.
 
 #### Scenario: Existing login resolves identically
 - **WHEN** a login that Trainfree resolves today is resolved through identity as
@@ -288,8 +292,12 @@ orphan existing data, and the move must not change who can sign in or in what ro
   and becomes right with a second provider or a larger user base.
 - **No role caching.** A fresh read per call trades small latency for immediate effect of
   role changes. Caching becomes right only if measured read volume makes it a problem.
-- **Header and credential names, and the table and column names, are left to
-  implementation.** The spec fixes behavior; `tasks.md` and the code choose names.
+- **Each application's credential secret is named `<CALLER>_INTERNAL_KEY`**, for example
+  `ADMIN_INTERNAL_KEY` for `Trainfree.Admin`, matching Trainfree today so its deployed
+  secrets are reused without rotation. A code-level map from application name to secret
+  name resolves it; the name is not derived from the audience.
+- **Header names, and the table and column names, are left to implementation.** The spec
+  fixes behavior; `tasks.md` and the code choose names.
 
 ## Requirement coverage
 

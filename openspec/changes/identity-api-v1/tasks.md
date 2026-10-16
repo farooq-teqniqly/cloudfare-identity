@@ -10,11 +10,11 @@
 
 ## 3. Resolving a login
 
-- [ ] 3.1 #11 App credential gate returns 404 before token evaluation
+- [ ] 3.1 #11 App credential gate returns 404 before token evaluation (secret named <CALLER>_INTERNAL_KEY, e.g. ADMIN_INTERNAL_KEY)
 - [ ] 3.2 #12 Token verification against Access keys with caching
 - [ ] 3.3 #13 GET /v1/identity resolves a login to user and role
 
 ## 4. Trainfree and deploy
 
-- [ ] 4.1 #14 Register Trainfree and load its identities with parity
+- [ ] 4.1 #14 Register Trainfree.Admin (and Trainfree.Workout once its audience exists) and load its identities with parity
 - [x] 4.2 #15 Deploy pipeline verifies the deployed build stamp
