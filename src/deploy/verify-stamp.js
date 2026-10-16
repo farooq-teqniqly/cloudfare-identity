@@ -1,5 +1,7 @@
 const DEFAULT_MAX_ATTEMPTS = 24;
 const DEFAULT_INTERVAL_MS = 10_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_REPORTED_LENGTH = 200;
 
 /** Signals that the live build never reported the stamp that was deployed. */
 export class StampVerificationError extends Error {
@@ -25,7 +27,16 @@ function isStamp(body) {
   );
 }
 
-function assertValidOptions({ baseUrl, expected, fetch, sleep, logger, maxAttempts, intervalMs }) {
+function assertValidOptions({
+  baseUrl,
+  expected,
+  fetch,
+  sleep,
+  logger,
+  maxAttempts,
+  intervalMs,
+  requestTimeoutMs,
+}) {
   if (!isNonEmptyString(baseUrl)) {
     throw new TypeError("baseUrl must be a non-empty string.");
   }
@@ -47,6 +58,18 @@ function assertValidOptions({ baseUrl, expected, fetch, sleep, logger, maxAttemp
   if (!Number.isFinite(intervalMs) || intervalMs < 0) {
     throw new RangeError("intervalMs must be a non-negative number.");
   }
+  if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
+    throw new RangeError("requestTimeoutMs must be a positive number.");
+  }
+}
+
+function truncate(text) {
+  return text.length > MAX_REPORTED_LENGTH ? `${text.slice(0, MAX_REPORTED_LENGTH)}...` : text;
+}
+
+function withTimeout(signal, timeoutMs) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
 async function fetchStamp({ url, fetch, headers, signal }) {
@@ -72,12 +95,14 @@ async function fetchStamp({ url, fetch, headers, signal }) {
  *   warning for each failed attempt.
  * @param {number} [options.maxAttempts] - The most requests to make; defaults to 24.
  * @param {number} [options.intervalMs] - The wait between attempts; defaults to 10 seconds.
+ * @param {number} [options.requestTimeoutMs] - The most time one request may take; defaults to
+ *   15 seconds.
  * @param {{ clientId: string, clientSecret: string }} [options.accessCredentials] - A Cloudflare
  *   Access service token, sent when Access fronts the deployed origin.
  * @param {AbortSignal} [options.signal] - Cancels the in-flight request.
  * @returns {Promise<void>} Resolves once the live stamp equals `expected`.
  * @throws {TypeError} If a required option is missing or of the wrong type.
- * @throws {RangeError} If `maxAttempts` is not a positive integer or `intervalMs` is negative.
+ * @throws {RangeError} If `maxAttempts` is not a positive integer, `intervalMs` is negative, or `requestTimeoutMs` is not positive.
  * @throws {StampVerificationError} If the live stamp never matches within `maxAttempts`.
  */
 export async function verifyStamp(options) {
@@ -89,10 +114,20 @@ export async function verifyStamp(options) {
     logger,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
     intervalMs = DEFAULT_INTERVAL_MS,
+    requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     accessCredentials,
     signal,
   } = options ?? {};
-  assertValidOptions({ baseUrl, expected, fetch, sleep, logger, maxAttempts, intervalMs });
+  assertValidOptions({
+    baseUrl,
+    expected,
+    fetch,
+    sleep,
+    logger,
+    maxAttempts,
+    intervalMs,
+    requestTimeoutMs,
+  });
 
   const url = `${baseUrl.replace(/\/+$/, "")}/api/version`;
   const headers = accessCredentials
@@ -105,16 +140,21 @@ export async function verifyStamp(options) {
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const body = await fetchStamp({ url, fetch, headers, signal });
+      const body = await fetchStamp({
+        url,
+        fetch,
+        headers,
+        signal: withTimeout(signal, requestTimeoutMs),
+      });
       if (!isStamp(body)) {
-        lastReported = `malformed body ${JSON.stringify(body)}`;
+        lastReported = `malformed body ${truncate(JSON.stringify(body))}`;
       } else if (body.version === expected.version && body.commit === expected.commit) {
         return;
       } else {
         lastReported = `version=${body.version} commit=${body.commit}`;
       }
     } catch (error) {
-      lastReported = `request failed: ${error.message}`;
+      lastReported = `request failed: ${truncate(error.message)}`;
     }
     logger.warn("deployed stamp not confirmed", { attempt, maxAttempts, lastReported });
     if (attempt < maxAttempts) {

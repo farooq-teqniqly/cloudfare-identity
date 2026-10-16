@@ -38,7 +38,7 @@ describe("provisionDatabase", () => {
     expect(client.createDatabase).not.toHaveBeenCalled();
   });
 
-  it("OnlyNamesContainingTheTarget_CreatesDatabase", async () => {
+  it("NameOnlyPrefixMatchesTarget_CreatesDatabase", async () => {
     // Arrange
     const client = createClient({ databases: [{ id: "x", name: "cloudfare-identity-staging" }] });
 

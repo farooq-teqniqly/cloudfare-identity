@@ -60,6 +60,15 @@ jobs:
           echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse --short=7 "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
 
+      # Set up before anything is migrated or deployed, so a failure here cannot leave a
+      # live deploy unverified. The verify script uses only Node built-ins, so there is
+      # nothing to `npm ci`.
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        timeout-minutes: 5
+        with:
+          node-version-file: ".nvmrc"
+
       # Runs before deploy so the new Worker never serves against a schema it does not
       # match. A failure here stops the job, so the Deploy step does not run.
       - name: Apply D1 migrations
@@ -82,12 +91,6 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.151.0"
           command: deploy --var VERSION:${{ steps.stamp.outputs.version }} --var COMMIT:${{ steps.stamp.outputs.commit }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        timeout-minutes: 5
-        with:
-          node-version-file: ".nvmrc"
 
       # Fails the job unless the live /api/version reports the stamp just deployed. The
       # script bounds itself (24 attempts, 10 seconds apart); the step timeout is a

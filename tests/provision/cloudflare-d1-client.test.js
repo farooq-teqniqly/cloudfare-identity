@@ -21,8 +21,33 @@ describe("createD1Client.listDatabases", () => {
     // Assert
     expect(databases).toEqual([{ id: "u1", name: "a" }]);
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/acct/d1/database");
+    expect(url).toBe(
+      "https://api.cloudflare.com/client/v4/accounts/acct/d1/database?per_page=100&page=1",
+    );
     expect(init.headers.Authorization).toBe("Bearer token");
+  });
+
+  it("MultiplePages_ReturnsDatabasesFromEveryPage", async () => {
+    // Arrange
+    const fetch = vi.fn(async (url) => {
+      const isSecondPage = url.endsWith("page=2");
+      return jsonResponse({
+        success: true,
+        result: [{ uuid: isSecondPage ? "u2" : "u1", name: isSecondPage ? "b" : "a" }],
+        result_info: { page: isSecondPage ? 2 : 1, total_pages: 2 },
+      });
+    });
+    const client = createD1Client({ ...credentials, fetch });
+
+    // Act
+    const databases = await client.listDatabases();
+
+    // Assert
+    expect(databases).toEqual([
+      { id: "u1", name: "a" },
+      { id: "u2", name: "b" },
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([

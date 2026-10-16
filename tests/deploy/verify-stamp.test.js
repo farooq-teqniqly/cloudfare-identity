@@ -174,16 +174,43 @@ describe("verifyStamp", () => {
     expect(headers).not.toHaveProperty("CF-Access-Client-Secret");
   });
 
-  it("Signal_PassedToFetch", async () => {
+  it("CallerSignalAborted_AbortsSignalPassedToFetch", async () => {
     // Arrange
-    const { signal } = new AbortController();
-    const options = createOptions({ signal });
+    const controller = new AbortController();
+    const options = createOptions({ signal: controller.signal });
+
+    // Act
+    await verifyStamp(options);
+    controller.abort();
+
+    // Assert
+    expect(options.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+  });
+
+  it("NoCallerSignal_PassesPerRequestTimeoutSignalToFetch", async () => {
+    // Arrange
+    const options = createOptions();
 
     // Act
     await verifyStamp(options);
 
     // Assert
-    expect(options.fetch.mock.calls[0][1].signal).toBe(signal);
+    const { signal } = options.fetch.mock.calls[0][1];
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(signal.aborted).toBe(false);
+  });
+
+  it("LongMalformedBody_TruncatesLastReportedInFailure", async () => {
+    // Arrange
+    const options = createOptions({
+      fetch: vi.fn(async () => jsonResponse({ junk: "x".repeat(5000) })),
+    });
+
+    // Act
+    const failure = await verifyStamp(options).catch((error) => error);
+
+    // Assert
+    expect(failure.message.length).toBeLessThan(600);
   });
 
   it.each([
@@ -207,6 +234,7 @@ describe("verifyStamp", () => {
     ["ZeroAttempts", { maxAttempts: 0 }],
     ["FractionalAttempts", { maxAttempts: 1.5 }],
     ["NegativeInterval", { intervalMs: -1 }],
+    ["ZeroRequestTimeout", { requestTimeoutMs: 0 }],
   ])("%s_ThrowsRangeError", async (_scenario, overrides) => {
     // Arrange
     const options = createOptions(overrides);
