@@ -1,3 +1,8 @@
+-- Names, audiences, and login identifiers are case-insensitively unique via COLLATE NOCASE;
+-- original casing is stored as given. NOCASE folds ASCII letters only, so non-ASCII
+-- case variants (e.g. accented letters) remain distinct.
+-- Foreign keys use the default NO ACTION on purpose: deletes are intentionally restrictive,
+-- so offboarding must remove access rows (then logins/roles) before the parent row.
 CREATE TABLE applications (
   id TEXT PRIMARY KEY NOT NULL CHECK (
     length(id) = 10
@@ -5,8 +10,8 @@ CREATE TABLE applications (
     AND id GLOB 'APP-*'
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
-  name TEXT NOT NULL UNIQUE CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
-  audience TEXT NOT NULL UNIQUE CHECK (length(trim(audience, char(9, 10, 11, 12, 13, 32))) > 0),
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
+  audience TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(trim(audience, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
     updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
@@ -21,7 +26,7 @@ CREATE TABLE roles (
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
   application_id TEXT NOT NULL REFERENCES applications (id),
-  name TEXT NOT NULL CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
+  name TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(name, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
     updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)
@@ -45,8 +50,8 @@ CREATE TABLE users (
 
 CREATE TABLE logins (
   user_id TEXT NOT NULL UNIQUE REFERENCES users (id),
-  provider_name TEXT NOT NULL CHECK (length(trim(provider_name, char(9, 10, 11, 12, 13, 32))) > 0),
-  provider_identifier TEXT NOT NULL CHECK (length(trim(provider_identifier, char(9, 10, 11, 12, 13, 32))) > 0),
+  provider_name TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(provider_name, char(9, 10, 11, 12, 13, 32))) > 0),
+  provider_identifier TEXT NOT NULL COLLATE NOCASE CHECK (length(trim(provider_identifier, char(9, 10, 11, 12, 13, 32))) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) CHECK (
     updated_at IS strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)

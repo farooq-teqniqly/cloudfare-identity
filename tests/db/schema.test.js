@@ -250,6 +250,93 @@ describe("identity schema", () => {
 
   it.each([
     [
+      "ApplicationNameDifferingByCase",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-BBBBBB",
+          "app-aaaaaa",
+          "other",
+        );
+      },
+      /UNIQUE constraint failed: applications\.name/,
+    ],
+    [
+      "ApplicationAudienceDifferingByCase",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-BBBBBB",
+          "other",
+          "AUD-app-aaaaaa",
+        );
+      },
+      /UNIQUE constraint failed: applications\.audience/,
+    ],
+    [
+      "RoleNameDifferingByCase",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await addRole("ROL-111111", "APP-AAAAAA", "Administrator");
+        await addRole("ROL-222222", "APP-AAAAAA", "ADMINISTRATOR");
+      },
+      /UNIQUE constraint failed: roles\.application_id, roles\.name/,
+    ],
+    [
+      "ProviderIdentifierDifferingByCase",
+      async () => {
+        await addUser("USR-111111");
+        await addUser("USR-222222");
+        await addLogin("USR-111111", "cloudflare-access", "a@example.com");
+        await addLogin("USR-222222", "cloudflare-access", "A@Example.COM");
+      },
+      /UNIQUE constraint failed: logins\.provider_name, logins\.provider_identifier/,
+    ],
+    [
+      "ProviderNameDifferingByCase",
+      async () => {
+        await addUser("USR-111111");
+        await addUser("USR-222222");
+        await addLogin("USR-111111", "cloudflare-access", "a@example.com");
+        await addLogin("USR-222222", "Cloudflare-Access", "a@example.com");
+      },
+      /UNIQUE constraint failed: logins\.provider_name, logins\.provider_identifier/,
+    ],
+  ])("%s_IsRefused", async (_scenario, insert, constraint) => {
+    // Arrange / Act / Assert
+    await expect(insert()).rejects.toThrow(constraint);
+  });
+
+  it("MixedCaseValues_ArePreservedOnRead", async () => {
+    // Arrange
+    await run(
+      "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+      "APP-AAAAAA",
+      "Billing App",
+      "Aud-ABC",
+    );
+    await addRole("ROL-111111", "APP-AAAAAA", "Administrator");
+    await addUser("USR-111111");
+
+    // Act
+    await addLogin("USR-111111", "Cloudflare-Access", "A@Example.com");
+
+    // Assert
+    const application = await db.prepare("SELECT name, audience FROM applications").first();
+    const role = await db.prepare("SELECT name FROM roles").first();
+    const login = await db.prepare("SELECT provider_name, provider_identifier FROM logins").first();
+    expect(application).toEqual({ name: "Billing App", audience: "Aud-ABC" });
+    expect(role).toEqual({ name: "Administrator" });
+    expect(login).toEqual({
+      provider_name: "Cloudflare-Access",
+      provider_identifier: "A@Example.com",
+    });
+  });
+
+  it.each([
+    [
       "DuplicateApplicationName",
       async () => {
         await addApplication("APP-AAAAAA");
