@@ -7,6 +7,7 @@
 
 - [x] 2.1 #9 Operator provisioning: register an application and its roles
 - [x] 2.2 #10 Operator provisioning: add a login, user, and access (user and login created atomically in one D1 batch)
+- [ ] 2.3 #32 Operator runner: apply registerApplication and provisionUser to the real D1 database from a git-ignored JSON file
 
 ## 3. Resolving a login
 
@@ -16,5 +17,5 @@
 
 ## 4. Trainfree and deploy
 
-- [ ] 4.1 #14 Register Trainfree.Admin (and Trainfree.Workout once its audience exists) and load its identities with parity
+- [ ] 4.1 #14 Register Trainfree.Admin (and Trainfree.Workout once its audience exists) and load its identities with parity (depends on 2.3)
 - [x] 4.2 #15 Deploy pipeline verifies the deployed build stamp
