@@ -192,6 +192,43 @@ describe("registerApplication", () => {
     await expect(registerApplication(billing())).resolves.toMatchObject({ created: true });
   });
 
+  it("ConcurrentRegistrationWinsRace_ReusesWinnerAndAddsMissingRoles", async () => {
+    // Arrange
+    let hasRaced = false;
+    const racingDb = {
+      prepare: (sql) => db.prepare(sql),
+      batch: async (statements) => {
+        if (!hasRaced) {
+          hasRaced = true;
+          await registerApplication({
+            ...billing(),
+            roles: ["Administrator"],
+            newId: sequentialIds(10),
+          });
+        }
+        return db.batch(statements);
+      },
+    };
+
+    // Act
+    const result = await registerApplication({ ...billing(), db: racingDb });
+
+    // Assert
+    expect(result).toEqual({ applicationId: "APP-000011", created: false, addedRoles: ["User"] });
+    expect((await snapshot()).applications).toHaveLength(1);
+  });
+
+  it("RolesDifferingOnlyByNonAsciiCase_AreTreatedAsDistinct", async () => {
+    // Arrange
+    const options = { ...billing(), roles: ["Éa", "éa"] };
+
+    // Act
+    const result = await registerApplication(options);
+
+    // Assert
+    expect(result.addedRoles).toEqual(["Éa", "éa"]);
+  });
+
   it.each([
     ["MissingOptions", undefined],
     ["MissingDb", { ...billing(), db: undefined }],
@@ -208,6 +245,7 @@ describe("registerApplication", () => {
     ["NonStringRole", { ...billing(), roles: ["User", 3] }],
     ["BlankRole", { ...billing(), roles: ["User", " "] }],
     ["NonFunctionNewId", { ...billing(), newId: "nope" }],
+    ["LoggerWithoutWarn", { ...billing(), logger: {} }],
   ])("%s_ThrowsTypeError", async (_scenario, options) => {
     // Arrange / Act / Assert
     await expect(registerApplication(options)).rejects.toThrow(TypeError);

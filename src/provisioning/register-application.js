@@ -14,19 +14,24 @@ function requireText(value, parameter) {
   }
 }
 
+// SQLite's NOCASE collation folds ASCII only, so duplicates must be judged the same way.
+function foldAsciiCase(text) {
+  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 function validateRoles(roles) {
   if (!Array.isArray(roles)) {
     throw new TypeError("roles must be an array of role names.");
   }
   roles.forEach((role) => requireText(role, "each role name"));
-  const distinct = new Set(roles.map((role) => role.toLowerCase()));
+  const distinct = new Set(roles.map(foldAsciiCase));
   if (distinct.size !== roles.length) {
-    throw new RangeError("roles must not repeat a name, ignoring case.");
+    throw new RangeError("roles must not repeat a name, ignoring ASCII case.");
   }
 }
 
 function validate(options) {
-  const { db, name, audience, roles, newId } = options ?? {};
+  const { db, name, audience, roles, newId, logger } = options ?? {};
   if (typeof db?.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("db must be a D1 database with prepare and batch functions.");
   }
@@ -35,6 +40,9 @@ function validate(options) {
   validateRoles(roles);
   if (newId !== undefined && typeof newId !== "function") {
     throw new TypeError("newId must be a function.");
+  }
+  if (logger !== undefined && typeof logger.warn !== "function") {
+    throw new TypeError("logger must have a warn function.");
   }
 }
 
@@ -76,19 +84,39 @@ function resolveExisting(collisions, name) {
  * @param {string} options.name - The application name, unique ignoring ASCII case.
  * @param {string} options.audience - The Access audience tag, unique ignoring ASCII case.
  * @param {string[]} options.roles - The role names to ensure exist, which may be empty.
+ * @param {{ warn: Function }} [options.logger] - Receives a warning when a concurrent
+ *   registration forces a retry.
  * @param {(prefix: string) => string} [options.newId] - Creates an identifier for a prefix.
  *   Defaults to `generateId`.
  * @returns {Promise<RegisterApplicationResult>} What the call did.
- * @throws {TypeError} If `options`, `db`, `name`, `audience`, `roles`, a role name, or `newId`
+ * @throws {TypeError} If `options`, `db`, `name`, `audience`, `roles`, a role name, `newId`, or `logger`
  *   is missing or of the wrong type.
- * @throws {RangeError} If `roles` repeats a name, ignoring case.
+ * @throws {RangeError} If `roles` repeats a name, ignoring ASCII case.
  * @throws {ApplicationConflictError} If the name or audience belongs to a different
  *   application than the one the other identifies.
  */
 export async function registerApplication(options) {
   validate(options);
-  const { db, name, audience, roles, newId = generateId } = options;
+  const { db, name, audience, roles, newId = generateId, logger } = options;
 
+  try {
+    return await attemptRegistration({ db, name, audience, roles, newId });
+  } catch (error) {
+    if (error instanceof ApplicationConflictError) {
+      throw error;
+    }
+    // A concurrent registration can win between the lookup and the batch; the batch rolls
+    // back, so one retry sees the winner and reconciles with it.
+    const collisions = await findCollisions(db, name, audience);
+    if (collisions.length === 0) {
+      throw error;
+    }
+    logger?.warn("registration raced with a concurrent writer; retrying", { name, audience });
+    return attemptRegistration({ db, name, audience, roles, newId });
+  }
+}
+
+async function attemptRegistration({ db, name, audience, roles, newId }) {
   const existingId = resolveExisting(await findCollisions(db, name, audience), name);
   const applicationId = existingId ?? newId(ID_PREFIXES.application);
   const created = existingId === undefined;
