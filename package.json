@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "build": "wrangler deploy --dry-run --outdir dist",
-    "dev": "wrangler dev"
+    "dev": "wrangler dev --var ENVIRONMENT:local"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import worker, { createWorker } from "../src/index.js";
 
-const env = { BUILD_STAMP: "abc123" };
+const env = { VERSION: "v0.0.1", COMMIT: "abc1234" };
 
 describe("worker.fetch", () => {
-  it("GetApiVersion_ReturnsBuildAndVersions", async () => {
+  it("GetApiVersion_ReturnsVersionCommitAndVersions", async () => {
     // Arrange
     const request = new Request("https://identity.example/api/version");
 
@@ -13,7 +13,11 @@ describe("worker.fetch", () => {
 
     // Assert
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ build: "abc123", versions: ["v1"] });
+    expect(await response.json()).toEqual({
+      version: "v0.0.1",
+      commit: "abc1234",
+      versions: ["v1"],
+    });
   });
 
   it.each([
@@ -64,7 +68,7 @@ describe("worker.fetch", () => {
     },
   );
 
-  it("MissingBuildStamp_ReturnsJson503", async () => {
+  it("MissingStamp_ReturnsJson503", async () => {
     // Arrange
     const request = new Request("https://identity.example/api/version");
 
@@ -77,7 +81,7 @@ describe("worker.fetch", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "Service is not configured." });
     expect(logger.warn).toHaveBeenCalledWith("invalid worker configuration", {
-      message: "BUILD_STAMP must be a non-empty string.",
+      message: "VERSION must be a non-empty string.",
     });
   });
 });
@@ -89,5 +93,23 @@ describe("createWorker", () => {
   ])("%s_ThrowsTypeError", (_scenario, options) => {
     // Arrange / Act / Assert
     expect(() => createWorker(options)).toThrow(TypeError);
+  });
+});
+
+describe("worker.fetch local development", () => {
+  it("LocalEnvironmentWithoutStamp_ReturnsLocalVersionAndCommit", async () => {
+    // Arrange
+    const request = new Request("https://identity.example/api/version");
+
+    // Act
+    const response = await worker.fetch(request, { ENVIRONMENT: "local" });
+
+    // Assert
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      version: "local",
+      commit: "local",
+      versions: ["v1"],
+    });
   });
 });
