@@ -4,8 +4,8 @@ CREATE TABLE applications (
     AND id GLOB 'APP-*'
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
-  name TEXT NOT NULL UNIQUE,
-  audience TEXT NOT NULL,
+  name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+  audience TEXT NOT NULL UNIQUE CHECK (length(trim(audience)) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
@@ -17,7 +17,7 @@ CREATE TABLE roles (
     AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
   ),
   application_id TEXT NOT NULL REFERENCES applications (id),
-  name TEXT NOT NULL,
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   UNIQUE (application_id, name),
@@ -36,8 +36,8 @@ CREATE TABLE users (
 
 CREATE TABLE logins (
   user_id TEXT NOT NULL UNIQUE REFERENCES users (id),
-  provider_name TEXT NOT NULL,
-  provider_identifier TEXT NOT NULL,
+  provider_name TEXT NOT NULL CHECK (length(trim(provider_name)) > 0),
+  provider_identifier TEXT NOT NULL CHECK (length(trim(provider_identifier)) > 0),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   PRIMARY KEY (provider_name, provider_identifier)

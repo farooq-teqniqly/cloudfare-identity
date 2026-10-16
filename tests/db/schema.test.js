@@ -94,7 +94,9 @@ describe("identity schema", () => {
     await addRole("ROL-111111", "APP-AAAAAA", "User");
 
     // Act / Assert
-    await expect(addRole("ROL-222222", "APP-AAAAAA", "User")).rejects.toThrow();
+    await expect(addRole("ROL-222222", "APP-AAAAAA", "User")).rejects.toThrow(
+      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+    );
   });
 
   it("RoleFromAnotherApplication_IsRefused", async () => {
@@ -105,7 +107,9 @@ describe("identity schema", () => {
     await addUser("USR-111111");
 
     // Act / Assert
-    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-BBBBBB")).rejects.toThrow();
+    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-BBBBBB")).rejects.toThrow(
+      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+    );
     expect(await count("access")).toBe(0);
   });
 
@@ -115,7 +119,9 @@ describe("identity schema", () => {
     await addLogin("USR-111111", "cloudflare-access", "a@example.com");
 
     // Act / Assert
-    await expect(addLogin("USR-111111", "cloudflare-access", "b@example.com")).rejects.toThrow();
+    await expect(addLogin("USR-111111", "cloudflare-access", "b@example.com")).rejects.toThrow(
+      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+    );
   });
 
   it("RepeatedProviderAndIdentifier_IsRefused", async () => {
@@ -125,7 +131,9 @@ describe("identity schema", () => {
     await addLogin("USR-111111", "cloudflare-access", "a@example.com");
 
     // Act / Assert
-    await expect(addLogin("USR-222222", "cloudflare-access", "a@example.com")).rejects.toThrow();
+    await expect(addLogin("USR-222222", "cloudflare-access", "a@example.com")).rejects.toThrow(
+      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+    );
   });
 
   it("SameIdentifierUnderAnotherProvider_IsAccepted", async () => {
@@ -150,7 +158,9 @@ describe("identity schema", () => {
     await addAccess("USR-111111", "APP-AAAAAA", "ROL-111111");
 
     // Act / Assert
-    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-222222")).rejects.toThrow();
+    await expect(addAccess("USR-111111", "APP-AAAAAA", "ROL-222222")).rejects.toThrow(
+      /UNIQUE|CHECK|FOREIGN KEY|NOT NULL/,
+    );
   });
 
   it.each([
@@ -174,7 +184,7 @@ describe("identity schema", () => {
 
     // Assert
     const row = await db.prepare(`SELECT updated_at FROM ${table}`).first();
-    expect(row.updated_at > "2000-01-01T00:00:00.000Z").toBe(true);
+    expect(Date.parse(row.updated_at)).toBeGreaterThan(Date.now() - 60_000);
   });
 
   it.each([
@@ -183,6 +193,7 @@ describe("identity schema", () => {
     ["ApplicationWithLongSuffix", () => addApplication("APP-1111111")],
     ["ApplicationWithLowercaseSuffix", () => addApplication("APP-abcdef")],
     ["ApplicationWithExcludedLetter", () => addApplication("APP-11111I")],
+    ["ApplicationWithExcludedLetterL", () => addApplication("APP-11111L")],
     ["UserWithWrongPrefix", () => addUser("APP-111111")],
     ["UserWithExcludedLetter", () => addUser("USR-11111U")],
     [
@@ -201,6 +212,112 @@ describe("identity schema", () => {
     ],
   ])("%s_IsRefused", async (_scenario, insert) => {
     // Arrange / Act / Assert
-    await expect(insert()).rejects.toThrow();
+    await expect(insert()).rejects.toThrow(/CHECK/);
+  });
+
+  it.each([
+    [
+      "DuplicateApplicationName",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-BBBBBB",
+          "APP-AAAAAA",
+          "other",
+        );
+      },
+      /UNIQUE/,
+    ],
+    [
+      "DuplicateApplicationAudience",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-BBBBBB",
+          "other",
+          "aud-APP-AAAAAA",
+        );
+      },
+      /UNIQUE/,
+    ],
+    [
+      "BlankApplicationAudience",
+      () =>
+        run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-AAAAAA",
+          "name",
+          "  ",
+        ),
+      /CHECK/,
+    ],
+    [
+      "BlankApplicationName",
+      () =>
+        run(
+          "INSERT INTO applications (id, name, audience) VALUES (?, ?, ?)",
+          "APP-AAAAAA",
+          "",
+          "aud",
+        ),
+      /CHECK/,
+    ],
+    [
+      "BlankRoleName",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await addRole("ROL-111111", "APP-AAAAAA", " ");
+      },
+      /CHECK/,
+    ],
+    [
+      "BlankProviderName",
+      async () => {
+        await addUser("USR-111111");
+        await addLogin("USR-111111", "", "a@example.com");
+      },
+      /CHECK/,
+    ],
+    [
+      "BlankProviderIdentifier",
+      async () => {
+        await addUser("USR-111111");
+        await addLogin("USR-111111", "cloudflare-access", "");
+      },
+      /CHECK/,
+    ],
+    ["RoleForMissingApplication", () => addRole("ROL-111111", "APP-AAAAAA", "User"), /FOREIGN KEY/],
+    [
+      "LoginForMissingUser",
+      () => addLogin("USR-111111", "cloudflare-access", "a@example.com"),
+      /FOREIGN KEY/,
+    ],
+    [
+      "AccessForMissingUser",
+      async () => {
+        await addApplication("APP-AAAAAA");
+        await addRole("ROL-111111", "APP-AAAAAA", "User");
+        await addAccess("USR-111111", "APP-AAAAAA", "ROL-111111");
+      },
+      /FOREIGN KEY/,
+    ],
+    [
+      "AccessForMissingApplication",
+      async () => {
+        await addUser("USR-111111");
+        await addAccess("USR-111111", "APP-AAAAAA", "ROL-111111");
+      },
+      /FOREIGN KEY/,
+    ],
+    [
+      "ApplicationWithoutAudience",
+      () => run("INSERT INTO applications (id, name) VALUES (?, ?)", "APP-AAAAAA", "name"),
+      /NOT NULL/,
+    ],
+  ])("%s_IsRefused", async (_scenario, insert, reason) => {
+    // Arrange / Act / Assert
+    await expect(insert()).rejects.toThrow(reason);
   });
 });
