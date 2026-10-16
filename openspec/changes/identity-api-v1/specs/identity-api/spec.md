@@ -226,14 +226,15 @@ evaluate", which callers must be able to tell apart.
 The identity contract SHALL be published under a version in its path (`/v1/...`), and a
 published version SHALL remain compatible for existing apps. A breaking change SHALL be
 introduced as a new version. The service SHALL expose `GET /api/version` returning the
-deployed build stamp and the contract version(s) it serves, and the deploy pipeline SHALL
-verify that the stamp reported after deploy matches the one deployed.
+deployed version, the deployed commit, and the contract version(s) it serves (`versions`),
+and the deploy pipeline SHALL verify that the version and commit reported after deploy
+match the ones deployed.
 **Rationale**: Apps release on their own schedules, so identity cannot change what
 `/v1` means under them, and callers and CI need to know which build is live.
 
 #### Scenario: Deployed stamp is verified
 - **WHEN** the pipeline deploys the service and then polls `GET /api/version`
-- **THEN** the reported stamp equals the deployed stamp, and the pipeline fails if not
+- **THEN** the reported version and commit equal the deployed ones, and the pipeline fails if not
 
 #### Scenario: Compatible build keeps v1 behavior
 - **WHEN** a new compatible build is deployed

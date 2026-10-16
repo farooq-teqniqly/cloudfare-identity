@@ -104,8 +104,9 @@ deploy that did not take effect must fail loudly instead of looking successful.
   ever cut outside git.
 - Replaced the single `build` field with `version` and `commit` while keeping
   `versions`. The endpoint therefore reports the build and the served contract versions,
-  as the identity-api-v1 version requirement states. That requirement's wording
-  ("build stamp") is updated in this change's tasks so the two specs agree.
+  as the identity-api-v1 version requirement states. That requirement's former wording
+  ("build stamp") is updated in identity-api-v1's spec as part of this change so the two
+  specs agree.
 - Dropped the Worker's default stamp. Trainfree reports `local` when its vars are absent;
   here a missing stamp is a 503 in any deployed Worker and `local` appears only under local
   development, so a pipeline that forgot to stamp is caught by the verify step instead of
@@ -130,10 +131,15 @@ Anchor: milestone #1 (Identity API v1)
 | 2 | Identity holds Trainfree's who-may-sign-in and role data, returned with parity | Not covered - Trainfree load task (#14) |
 | 3 | Unrecognized or invalid logins are refused as Trainfree refuses them | Not covered - resolve-a-login tasks (#11 to #13) |
 | 4 | Taskflow and future apps can register and resolve without Trainfree | Not covered - provisioning and resolve tasks (#9, #10, #13) |
-| 5 | Releasing Trainfree does not change identity, and vice versa | Req: A release is identified by its tag and commit; Req: The deploy pipeline migrates, deploys, and verifies |
-| 6 | Stand-alone identity service | Not covered - service behavior tasks (#11 to #13) |
-| 7 | Its own data store | Req: The data store can be provisioned repeatably |
+| 5 | Releasing Trainfree does not change identity, and vice versa | Req: A release is identified by its tag and commit; Req: The deploy pipeline migrates, deploys, and verifies. Mechanism only: identity has its own tag, pipeline, and Worker, so a Trainfree release cannot deploy it. No scenario tests independence directly, so no task criterion claims it |
+| 6 | Stand-alone identity service resolving a login to a user and role in a given app | Not covered - service behavior tasks (#11 to #13) |
+| 7 | Its own data store for logins, users, roles, and applications | Req: The data store can be provisioned repeatably (the store itself); its contents are Not covered - schema task (#8) |
+| 7a | One login belongs to one user, and a user has one login | Not covered - schema task (#8) |
+| 7b | A role belongs to exactly one application | Not covered - schema task (#8) |
+| 7c | A user can have many applications and an application many users, with exactly one role per access | Not covered - schema task (#8) |
 | 8 | A way for each app to identify itself | Not covered - credential gate task (#11) |
 | 9 | Parity with Trainfree's identity behavior | Not covered - resolve and load tasks (#13, #14) |
 | 10 | Independent versioning, callers can tell which version is live | Req: A release is identified by its tag and commit; Req: The live build is discoverable |
 | 11 | Standing up and deploying the service | Req: The data store can be provisioned repeatably; Req: The deploy pipeline migrates, deploys, and verifies |
+| 12 | Loading Trainfree's logins, users, and roles, with Trainfree registered as an application | Not covered - Trainfree load task (#14) |
+| 13 | Schema and high-level task breakdown (steps 1 to 5) | Schema: Not covered - schema task (#8). Task breakdown: this change's tasks.md covers only the provisioning, stamp, and deploy slices |
