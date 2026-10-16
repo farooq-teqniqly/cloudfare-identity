@@ -1,0 +1,99 @@
+CREATE TABLE applications (
+  id TEXT PRIMARY KEY NOT NULL CHECK (
+    length(id) = 10
+    AND id GLOB 'APP-*'
+    AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
+  ),
+  name TEXT NOT NULL UNIQUE,
+  audience TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE roles (
+  id TEXT PRIMARY KEY NOT NULL CHECK (
+    length(id) = 10
+    AND id GLOB 'ROL-*'
+    AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
+  ),
+  application_id TEXT NOT NULL REFERENCES applications (id),
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (application_id, name),
+  UNIQUE (id, application_id)
+);
+
+CREATE TABLE users (
+  id TEXT PRIMARY KEY NOT NULL CHECK (
+    length(id) = 10
+    AND id GLOB 'USR-*'
+    AND substr(id, 5) NOT GLOB '*[^0-9A-HJKMNP-TV-Z]*'
+  ),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE logins (
+  user_id TEXT NOT NULL UNIQUE REFERENCES users (id),
+  provider_name TEXT NOT NULL,
+  provider_identifier TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (provider_name, provider_identifier)
+);
+
+CREATE TABLE access (
+  user_id TEXT NOT NULL REFERENCES users (id),
+  application_id TEXT NOT NULL REFERENCES applications (id),
+  role_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (user_id, application_id),
+  FOREIGN KEY (role_id, application_id) REFERENCES roles (id, application_id)
+);
+
+CREATE TRIGGER applications_set_updated_at
+AFTER UPDATE ON applications
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE applications
+  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER roles_set_updated_at
+AFTER UPDATE ON roles
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE roles
+  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER users_set_updated_at
+AFTER UPDATE ON users
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE users
+  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER logins_set_updated_at
+AFTER UPDATE ON logins
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE logins
+  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER access_set_updated_at
+AFTER UPDATE ON access
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE access
+  SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  WHERE rowid = NEW.rowid;
+END;
