@@ -5,7 +5,7 @@
 
 ## 2. Provisioning
 
-- [ ] 2.1 #9 Operator provisioning: register an application and its roles
+- [x] 2.1 #9 Operator provisioning: register an application and its roles
 - [ ] 2.2 #10 Operator provisioning: add a login, user, and access (user and login created atomically in one D1 batch)
 
 ## 3. Resolving a login
