@@ -27,6 +27,7 @@ on:
       - ".prettierrc*"
       - ".prettierignore"
       - "sonar-project.properties"
+      - "wrangler.jsonc"
   pull_request:
   workflow_dispatch:
 
@@ -76,6 +77,7 @@ jobs:
               - ".prettierrc*"
               - ".prettierignore"
               - "sonar-project.properties"
+              - "wrangler.jsonc"
 
   # Always runs (no `needs`/`if` on the code filter). The two path lists above are
   # hand-duplicated; if this job were gated on the filter, dropping an entry from
@@ -122,6 +124,9 @@ jobs:
 
       - name: Check formatting
         run: npm run format:check
+
+      - name: Build Worker
+        run: npm run build
 
       # Tests run here only for PRs that cannot read SONAR_TOKEN: fork PRs, and
       # Dependabot PRs (Dependabot-triggered runs get Dependabot secrets, not the
