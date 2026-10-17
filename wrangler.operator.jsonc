@@ -1,0 +1,15 @@
+{
+  // Operator-only config for scripts/run-provisioning.js. Kept apart from wrangler.jsonc so
+  // that tests and local dev never reach the real database.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cloudfare-identity-operator",
+  "compatibility_date": "2026-10-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cloudfare-identity",
+      "database_id": "52e3843f-a714-48af-b7ea-1965868ce5fa",
+      "remote": true,
+    },
+  ],
+}

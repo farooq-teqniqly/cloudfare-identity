@@ -34,35 +34,55 @@ If Vitest fails to start on Windows with "Cannot find native binding", install t
 
 One-time operator step, separate from deploys. Copy `.env.example` to `.env` and set `CLOUDFLARE_API_TOKEN` (needs D1 edit permission) and `CLOUDFLARE_ACCOUNT_ID`, then run `npm run provision`. It creates the `cloudfare-identity` database if absent and prints its identifier either way, so reruns are safe. Commit that identifier as `database_id` in `wrangler.jsonc`; it names the store and grants no access.
 
-## Registering an application
+## Applying provisioning from a file
 
-Provisioning is an operator procedure, not an endpoint on the service. `registerApplication` in `src/provisioning/register-application.js` takes a D1 binding and registers an application (`name`, `audience`) with its `roles` in one D1 batch, so a failure leaves nothing behind:
+Loads applications, their roles, and users (each user is a login plus their role in an application) into the real D1 database from one local JSON file.
 
-```js
-await registerApplication({
-  db: env.DB,
-  name: "Trainfree",
-  audience: "<Access application audience tag>",
-  roles: ["Administrator", "User"],
-});
+1. **Sign in to Cloudflare.** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (exported, or saved in `.env`, which `npm run provision:data` loads when present).
+2. **Create the tables** if the database is new: `npx wrangler d1 migrations apply cloudfare-identity --remote`. Deploys do this too, but only when a release tag is pushed.
+3. **Create the input file.** Copy `provisioning.example.json` to `provisioning.local.json`. That name is git-ignored, so no identity data is committed.
+4. **Fill it in** (see below).
+5. **Run it:** `npm run provision:data -- provisioning.local.json`.
+6. **Run it again.** The second run must report all zeros, which confirms it is safe to repeat.
+
+The file has two optional lists, applied in this order:
+
+```json
+{
+  "applications": [
+    {
+      "name": "Trainfree.Admin",
+      "audience": "the-access-application-audience-tag",
+      "roles": ["Administrator", "User"]
+    }
+  ],
+  "users": [
+    {
+      "email": "ada@example.com",
+      "applicationName": "Trainfree.Admin",
+      "roleName": "Administrator"
+    },
+    {
+      "email": "bob@example.com",
+      "applicationName": "Trainfree.Admin",
+      "roleName": "User"
+    }
+  ]
+}
 ```
 
-It returns `{ applicationId, created, addedRoles }`. Re-running with the same values writes nothing; roles missing from an existing application are added; existing rows are never modified, so registering another application leaves the others untouched. A name or audience that belongs to a different application throws `ApplicationConflictError`. The application's credential is a Worker secret and is never written to the database, so it is set separately and not passed to this function.
+- **`applications`**: one entry per app. `name` and `audience` must each be unique. `roles` lists every role name the app has, and may be empty. Roles belong to one app, so two apps can each have a `User` role. Adding a role later means adding its name to `roles` and rerunning; existing roles are untouched.
+- **`users`**: one entry per person per application. `email` is the login (the Cloudflare Access email), and it creates the user too. `applicationName` and `roleName` must already exist, either in `applications` above or from an earlier run. To give one person access to a second app, add another entry with the same `email` and the other app; the existing login is reused. Changing someone's role is rejected, because existing rows are never modified.
 
-## Adding a user
+The runner opens a remote `DB` binding through the operator-only `wrangler.operator.jsonc` (`remote: true`), so tests never reach the real database. Each entry is handled on its own: a malformed entry, an unknown application or role, or a conflicting role is logged and reported, nothing is written for it, and the rest still run. The command prints a summary (`applicationsCreated`, `rolesAdded`, `usersCreated`, `accessGranted`, `failures`) and exits non-zero if any entry failed.
 
-Also an operator procedure. Register the application and its roles first, then call `provisionUser` in `src/provisioning/provision-user.js`. It adds a user's Cloudflare Access login (the email) and their access to one application with one role:
+To inspect the result, run an ad hoc query against the remote database:
 
-```js
-await provisionUser({
-  db: env.DB,
-  email: "ada@example.com",
-  applicationName: "Trainfree",
-  roleName: "Administrator",
-});
+```
+npx wrangler d1 execute cloudfare-identity --remote --command "SELECT l.provider_identifier AS email, a.name AS app, r.name AS role FROM access x JOIN logins l ON l.user_id = x.user_id JOIN applications a ON a.id = x.application_id JOIN roles r ON r.id = x.role_id"
 ```
 
-It returns `{ userId, created, accessGranted }`. A new login, its user, and the access are written in one D1 batch, so a failure leaves nothing behind and a retry starts clean. A failed write is retried once with fresh reads, which reconciles a concurrent call that provisioned the same login or access first; an optional `logger` with a `warn` function receives a warning when that retry begins. Re-running with the same values writes nothing. To give an existing user another application, call it again with that application and role; the existing login is reused and only the access row is added. Emails match ignoring ASCII case, and an email with leading or trailing whitespace is rejected with `TypeError`, since it would never match an Access token. An unregistered application or a role the application does not have throws `RangeError`, and existing access with a different role throws `AccessConflictError` (existing rows are never modified). The login's provider name is the shared `ACCESS_PROVIDER_NAME` constant in `src/identity/provider.js`, which lookup uses too.
+Without `--remote`, `d1 execute` queries a local database, not production.
 
 ## Releasing
 

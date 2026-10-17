@@ -1,0 +1,16 @@
+{
+  "applications": [
+    {
+      "name": "Example.App",
+      "audience": "replace-with-the-access-application-audience-tag",
+      "roles": ["Administrator", "User"]
+    }
+  ],
+  "users": [
+    {
+      "email": "person@example.com",
+      "applicationName": "Example.App",
+      "roleName": "Administrator"
+    }
+  ]
+}
