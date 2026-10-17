@@ -156,3 +156,6 @@ vite.config.ts.timestamp-*
 
 # Operator provisioning input (real identities; never commit)
 provisioning.local.json
+
+# Database exports contain real identities; never commit
+backups/

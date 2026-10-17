@@ -84,6 +84,19 @@ npx wrangler d1 execute cloudfare-identity --remote --command "SELECT l.provider
 
 Without `--remote`, `d1 execute` queries a local database, not production.
 
+## Downloading the database to a development machine
+
+Exports the remote D1 database to a SQL file, then loads it into the local database that `npm run dev` uses. The export contains real identities (emails), so it goes in the git-ignored `backups/` folder and is never committed.
+
+1. **Sign in to Cloudflare.** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+2. **Export the data.** Create the folder first if it does not exist (`mkdir backups`), because wrangler does not create it. Then run `npx wrangler d1 export cloudfare-identity --remote --no-schema --table applications --table roles --table users --table logins --table access --output=backups/identity-data.sql`. Naming the tables keeps wrangler's own `d1_migrations` rows out of the file; they would collide with the local ones in step 4. Without `--remote`, the command exports the local database instead. When a migration adds a table, add it to the `--table` list.
+3. **Create the local tables:** `npx wrangler d1 migrations apply cloudfare-identity --local`.
+4. **Load the data:** `npx wrangler d1 execute cloudfare-identity --local --file=backups/identity-data.sql`.
+
+To start over, delete the `.wrangler/state` folder (this also clears any other local Worker state, such as KV or R2) and repeat steps 3 and 4. Loading data into tables that already hold the same rows fails on the unique constraints, and a load that fails partway can leave some rows behind, so reset first when reloading.
+
+To inspect the local copy, add `--local` to an ad hoc query: `npx wrangler d1 execute cloudfare-identity --local --command "SELECT COUNT(*) FROM users"`.
+
 ## Releasing
 
 Push a tag of the form `vMAJOR.MINOR.PATCH` on a commit that is on `main` (for example `git tag v0.0.1 && git push origin v0.0.1`). The `Deploy to Cloudflare Workers` workflow then applies pending D1 migrations from `migrations/` to the remote database and deploys the Worker stamped with `VERSION` (the tag) and `COMMIT` (the 7-character commit hash). A tag off `main` fails before anything deploys, and other tag names start no deploy. A migration failure stops the pipeline before the Worker is deployed.
