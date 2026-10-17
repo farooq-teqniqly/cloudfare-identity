@@ -89,11 +89,11 @@ Without `--remote`, `d1 execute` queries a local database, not production.
 Exports the remote D1 database to a SQL file, then loads it into the local database that `npm run dev` uses. The export contains real identities (emails), so it goes in the git-ignored `backups/` folder and is never committed.
 
 1. **Sign in to Cloudflare.** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-2. **Export the data:** `npx wrangler d1 export cloudfare-identity --remote --no-schema --table applications --table roles --table users --table logins --table access --output=backups/identity-data.sql`. Naming the tables keeps wrangler's own `d1_migrations` rows out of the file; they would collide with the local ones in step 4. Drop `--no-schema` to include the table definitions as well. Without `--remote`, the command exports the local database instead.
+2. **Export the data.** Create the folder first if it does not exist (`mkdir backups`), because wrangler does not create it. Then run `npx wrangler d1 export cloudfare-identity --remote --no-schema --table applications --table roles --table users --table logins --table access --output=backups/identity-data.sql`. Naming the tables keeps wrangler's own `d1_migrations` rows out of the file; they would collide with the local ones in step 4. Drop `--no-schema` to include the table definitions as well. Without `--remote`, the command exports the local database instead. When a migration adds a table, add it to the `--table` list.
 3. **Create the local tables:** `npx wrangler d1 migrations apply cloudfare-identity --local`.
 4. **Load the data:** `npx wrangler d1 execute cloudfare-identity --local --file=backups/identity-data.sql`.
 
-To start over, delete the `.wrangler/state` folder and repeat steps 3 and 4. Loading data into tables that already hold the same rows fails on the unique constraints, so reset first when reloading.
+To start over, delete the `.wrangler/state` folder (this also clears any other local Worker state, such as KV or R2) and repeat steps 3 and 4. Loading data into tables that already hold the same rows fails on the unique constraints, and a load that fails partway can leave some rows behind, so reset first when reloading.
 
 To inspect the local copy, add `--local` to an ad hoc query: `npx wrangler d1 execute cloudfare-identity --local --command "SELECT COUNT(*) FROM users"`.
 
