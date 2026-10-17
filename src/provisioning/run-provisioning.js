@@ -24,7 +24,7 @@ function validate(options) {
   if (typeof db?.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("db must be a D1 database with prepare and batch functions.");
   }
-  if (input === null || typeof input !== "object") {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) {
     throw new TypeError("input must be an object.");
   }
   for (const list of ["applications", "users"]) {
@@ -74,8 +74,12 @@ export async function runProvisioning(options) {
     try {
       await action();
     } catch (error) {
-      logger.warn("provisioning entry failed", { entry, message: error.message });
       summary.failures.push({ entry, message: error.message });
+      try {
+        logger.warn("provisioning entry failed", { entry, message: error.message });
+      } catch {
+        // A broken log sink must not stop the remaining entries; the failure is already recorded.
+      }
     }
   };
 

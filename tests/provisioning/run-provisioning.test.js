@@ -181,6 +181,24 @@ describe("runProvisioning", () => {
     expect((await counts()).users).toBe(0);
   });
 
+  it("LoggerWarnThrows_StillRecordsFailureAndRunsLaterEntries", async () => {
+    // Arrange
+    const logger = {
+      warn: vi.fn(() => {
+        throw new Error("log sink down");
+      }),
+    };
+    const { applications } = validInput();
+    const input = { applications: [null, ...applications] };
+
+    // Act
+    const summary = await runProvisioning({ db, input, logger });
+
+    // Assert
+    expect(summary.failures.map((failure) => failure.entry)).toEqual(["applications[0]"]);
+    expect(summary.applicationsCreated).toBe(2);
+  });
+
   it.each([
     ["MissingOptions", undefined],
     ["NullOptions", null],
@@ -188,6 +206,7 @@ describe("runProvisioning", () => {
     ["DbWithoutBatch", { db: { prepare() {} }, input: {}, logger: newLogger() }],
     ["MissingInput", { db: "unused", logger: newLogger() }],
     ["NullInput", { db: "unused", input: null, logger: newLogger() }],
+    ["ArrayInput", { db: "unused", input: [], logger: newLogger() }],
     ["ApplicationsNotAnArray", { db: "unused", input: { applications: {} }, logger: newLogger() }],
     ["UsersNotAnArray", { db: "unused", input: { users: "ada" }, logger: newLogger() }],
     ["MissingLogger", { db: "unused", input: {} }],
