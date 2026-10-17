@@ -153,3 +153,6 @@ vite.config.ts.timestamp-*
 
 # Turbo Repo
 .turbo
+
+# Operator provisioning input (real identities; never commit)
+provisioning.local.json
