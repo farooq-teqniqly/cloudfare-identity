@@ -38,7 +38,7 @@ One-time operator step, separate from deploys. Copy `.env.example` to `.env` and
 
 Loads applications, their roles, and users (each user is a login plus their role in an application) into the real D1 database from one local JSON file.
 
-1. **Sign in to Cloudflare.** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+1. **Sign in to Cloudflare.** Run `npx wrangler login`, or set `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (exported, or saved in `.env`, which `npm run provision:data` loads when present).
 2. **Create the tables** if the database is new: `npx wrangler d1 migrations apply cloudfare-identity --remote`. Deploys do this too, but only when a release tag is pushed.
 3. **Create the input file.** Copy `provisioning.example.json` to `provisioning.local.json`. That name is git-ignored, so no identity data is committed.
 4. **Fill it in** (see below).

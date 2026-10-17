@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "build": "wrangler deploy --dry-run --outdir dist",
     "provision": "node --env-file=.env scripts/provision-d1.js",
-    "provision:data": "node scripts/run-provisioning.js",
+    "provision:data": "node --env-file-if-exists=.env scripts/run-provisioning.js",
     "dev": "wrangler dev --var ENVIRONMENT:local"
   },
   "devDependencies": {
