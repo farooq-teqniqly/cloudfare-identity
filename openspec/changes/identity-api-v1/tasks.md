@@ -7,7 +7,7 @@
 
 - [x] 2.1 #9 Operator provisioning: register an application and its roles
 - [x] 2.2 #10 Operator provisioning: add a login, user, and access (user and login created atomically in one D1 batch)
-- [ ] 2.3 #32 Operator runner: apply registerApplication and provisionUser to the real D1 database from a git-ignored JSON file
+- [x] 2.3 #32 Operator runner: apply registerApplication and provisionUser to the real D1 database from a git-ignored JSON file
 
 ## 3. Resolving a login
 
