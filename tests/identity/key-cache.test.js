@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createKeyCache, KeyFetchError } from "../../src/identity/key-cache.js";
 
 const TEAM_DOMAIN = "https://team.cloudflareaccess.com";
@@ -55,16 +55,18 @@ describe("KeyCache.getKeys", () => {
     expect(fetch.mock.calls[0][0]).toBe(CERTS_URL);
   });
 
-  it("SignalProvided_PassesSignalToFetch", async () => {
+  it("CallerAbortsSignal_AbortsTheKeyRequest", async () => {
     // Arrange
     const { cache, fetch } = createFixture();
-    const { signal } = new AbortController();
+    const controller = new AbortController();
+    await cache.getKeys({ signal: controller.signal });
+    const requestSignal = fetch.mock.calls[0][1].signal;
 
     // Act
-    await cache.getKeys({ signal });
+    controller.abort();
 
     // Assert
-    expect(fetch.mock.calls[0][1]).toEqual({ signal });
+    expect(requestSignal.aborted).toBe(true);
   });
 
   it.each([
@@ -131,5 +133,54 @@ describe("KeyCache.getKeys", () => {
     // Assert
     expect(keys).toEqual(KEYS);
     expect(logger.warn).toHaveBeenCalledOnce();
+  });
+
+  it("ConcurrentCallsOnColdCache_ShareOneFetch", async () => {
+    // Arrange
+    const { cache, fetch } = createFixture();
+
+    // Act
+    const results = await Promise.all([cache.getKeys(), cache.getKeys(), cache.getKeys()]);
+
+    // Assert
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(results).toEqual([KEYS, KEYS, KEYS]);
+  });
+
+  it("FailedRefresh_NextCallFetchesAgain", async () => {
+    // Arrange
+    const responses = [new Response("down", { status: 503 }), certsResponse("max-age=300")];
+    const { cache, fetch } = createFixture({ fetchImpl: async () => responses.shift() });
+    await expect(cache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+
+    // Act
+    const keys = await cache.getKeys();
+
+    // Assert
+    expect(keys).toEqual(KEYS);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("KeyCache.getKeys timeout", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("KeyEndpointNeverResponds_ThrowsKeyFetchErrorAfterTimeout", async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const hangUntilAborted = (_url, { signal }) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+    const { cache } = createFixture({ fetchImpl: hangUntilAborted });
+    const outcome = expect(cache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+
+    // Act
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // Assert
+    await outcome;
   });
 });

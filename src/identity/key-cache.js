@@ -1,5 +1,6 @@
 const CERTS_PATH = "/cdn-cgi/access/certs";
 const DEFAULT_LIFETIME_MS = 60_000;
+const FETCH_TIMEOUT_MS = 5000;
 const MAX_AGE_PATTERN = /(?:^|[\s,])max-age=(\d+)/i;
 
 /** Raised when the signing keys cannot be fetched and none are cached. */
@@ -20,15 +21,26 @@ function lifetimeOf(response) {
 }
 
 async function fetchKeys(fetch, url, signal) {
-  const response = await fetch(url, { signal });
-  if (!response.ok) {
-    throw new Error(`key endpoint responded ${response.status}`);
+  const timeout = new AbortController();
+  const timer = setTimeout(
+    () => timeout.abort(new Error("key request timed out")),
+    FETCH_TIMEOUT_MS,
+  );
+  try {
+    const response = await fetch(url, {
+      signal: signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal]),
+    });
+    if (!response.ok) {
+      throw new Error(`key endpoint responded ${response.status}`);
+    }
+    const { keys } = await response.json();
+    if (!Array.isArray(keys)) {
+      throw new TypeError("key endpoint body has no keys array");
+    }
+    return { keys, lifetime: lifetimeOf(response) };
+  } finally {
+    clearTimeout(timer);
   }
-  const { keys } = await response.json();
-  if (!Array.isArray(keys)) {
-    throw new TypeError("key endpoint body has no keys array");
-  }
-  return { keys, lifetime: lifetimeOf(response) };
 }
 
 /**
@@ -63,11 +75,30 @@ export function createKeyCache({ fetch, now, teamDomain, logger } = {}) {
 
   const url = `${teamDomain}${CERTS_PATH}`;
   let cached;
+  let inFlight;
+
+  async function refresh(signal) {
+    try {
+      const { keys, lifetime } = await fetchKeys(fetch, url, signal);
+      cached = { keys, expiresAt: now() + lifetime };
+      return keys;
+    } catch (error) {
+      if (cached === undefined) {
+        throw new KeyFetchError("Signing keys could not be fetched.", { cause: error });
+      }
+      logger.warn("serving expired signing keys", { message: error.message });
+      return cached.keys;
+    } finally {
+      inFlight = undefined;
+    }
+  }
 
   return {
     /**
      * Returns the signing keys, fetching them only when none are cached or the cache expired.
-     * If a refresh fails, the expired keys are served and a warning is logged.
+     * Concurrent callers share one fetch, which is cancelled by the first caller's signal or
+     * after five seconds. If a refresh fails, the expired keys are served and a warning is
+     * logged.
      *
      * @param {{ signal?: AbortSignal }} [options] - Cancels the key request.
      * @returns {Promise<object[]>} The JSON Web Keys.
@@ -77,17 +108,8 @@ export function createKeyCache({ fetch, now, teamDomain, logger } = {}) {
       if (cached !== undefined && now() < cached.expiresAt) {
         return cached.keys;
       }
-      try {
-        const { keys, lifetime } = await fetchKeys(fetch, url, signal);
-        cached = { keys, expiresAt: now() + lifetime };
-        return keys;
-      } catch (error) {
-        if (cached === undefined) {
-          throw new KeyFetchError("Signing keys could not be fetched.", { cause: error });
-        }
-        logger.warn("serving expired signing keys", { message: error.message });
-        return cached.keys;
-      }
+      inFlight ??= refresh(signal);
+      return inFlight;
     },
   };
 }
