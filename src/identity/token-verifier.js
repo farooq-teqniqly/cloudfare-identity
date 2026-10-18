@@ -60,22 +60,39 @@ function parseToken(token) {
   };
 }
 
-async function assertSignature({ header, signingInput, signature }, keys) {
+function assertHeader(header) {
   if (header.alg !== SUPPORTED_ALGORITHM) {
     reject("unsupported algorithm");
   }
   if (typeof header.kid !== "string") {
     reject("token has no key id");
   }
-  const jwk = keys.find((key) => key.kid === header.kid && key.kty === "RSA");
-  if (jwk === undefined) {
-    reject("no signing key matches the token");
-  }
+}
+
+function findKey(keys, kid) {
+  return keys.find((key) => key.kid === kid && key.kty === "RSA");
+}
+
+async function assertSignature({ signingInput, signature }, jwk) {
   const key = await crypto.subtle.importKey("jwk", jwk, IMPORT_ALGORITHM, false, ["verify"]);
   const isValid = await crypto.subtle.verify(IMPORT_ALGORITHM, key, signature, signingInput);
   if (!isValid) {
     reject("signature does not verify");
   }
+}
+
+// A cached key set can predate an Access key rotation, so an unknown kid earns one forced
+// refresh; the key cache rate-limits those refreshes.
+async function findSigningKey(keyCache, kid, signal) {
+  const cachedMatch = findKey(await keyCache.getKeys({ signal }), kid);
+  if (cachedMatch !== undefined) {
+    return cachedMatch;
+  }
+  const refreshedMatch = findKey(await keyCache.getKeys({ signal, forceRefresh: true }), kid);
+  if (refreshedMatch === undefined) {
+    reject("no signing key matches the token");
+  }
+  return refreshedMatch;
 }
 
 function assertClaims(claims, { teamDomain, audience, nowSeconds }) {
@@ -88,7 +105,7 @@ function assertClaims(claims, { teamDomain, audience, nowSeconds }) {
   if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf > nowSeconds)) {
     reject("token is not yet valid");
   }
-  if (![claims.aud].flat().includes(audience)) {
+  if (!Array.isArray(claims.aud) || !claims.aud.includes(audience)) {
     reject("audience does not include the calling application");
   }
 }
@@ -97,7 +114,8 @@ function assertClaims(claims, { teamDomain, audience, nowSeconds }) {
  * Creates a verifier for Cloudflare Access tokens.
  *
  * @param {object} options - The injected dependencies.
- * @param {{ getKeys: (options?: { signal?: AbortSignal }) => Promise<object[]> }} options.keyCache -
+ * @param {{ getKeys: (options?: { signal?: AbortSignal, forceRefresh?: boolean }) =>
+ *   Promise<object[]> }} options.keyCache -
  *   Supplies the team domain's signing keys.
  * @param {() => number} options.now - Returns the current time in milliseconds.
  * @param {string} options.teamDomain - The team domain origin; the token issuer must equal it.
@@ -141,7 +159,8 @@ export function createTokenVerifier({ keyCache, now, teamDomain, logger } = {}) 
 
       try {
         const parsed = parseToken(token);
-        await assertSignature(parsed, await keyCache.getKeys({ signal }));
+        assertHeader(parsed.header);
+        await assertSignature(parsed, await findSigningKey(keyCache, parsed.header.kid, signal));
         assertClaims(parsed.claims, { teamDomain, audience, nowSeconds: now() / 1000 });
         return { ok: true, claims: parsed.claims };
       } catch (error) {

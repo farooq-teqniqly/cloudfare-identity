@@ -105,18 +105,6 @@ describe("TokenVerifier.verify", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("AudAsBareString_MatchingCallerAudience_ReturnsClaims", async () => {
-    // Arrange
-    const { verifier } = createFixture();
-    const token = await signer.sign(validClaims({ aud: AUDIENCE }));
-
-    // Act
-    const result = await verifier.verify(token, AUDIENCE);
-
-    // Assert
-    expect(result.ok).toBe(true);
-  });
-
   it("NotBeforeInThePast_ReturnsClaims", async () => {
     // Arrange
     const { verifier } = createFixture();
@@ -133,6 +121,7 @@ describe("TokenVerifier.verify", () => {
     ["OnlyAnotherAppsAudience", { aud: ["other-aud"] }],
     ["AudienceIsSubstringOfEntry", { aud: [`${AUDIENCE}-2`] }],
     ["EmptyAudArray", { aud: [] }],
+    ["AudAsBareStringMatchingCaller", { aud: AUDIENCE }],
     ["MissingAud", { aud: undefined }],
     ["ExpiredToken", { exp: NOW_SECONDS - 1 }],
     ["ExpiringExactlyNow", { exp: NOW_SECONDS }],
@@ -266,6 +255,63 @@ describe("TokenVerifier.verify", () => {
 
     // Assert
     expect(keyCache.getKeys).toHaveBeenCalledWith({ signal });
+  });
+
+  it("UnknownKidThenRotatedKeyAfterForcedRefresh_ReturnsClaims", async () => {
+    // Arrange
+    const { verifier, keyCache } = createFixture({
+      getKeys: async ({ forceRefresh } = {}) =>
+        forceRefresh ? [{ ...signer.jwk, kid: "rotated" }] : [signer.jwk],
+    });
+    const token = await signer.sign(validClaims(), { kid: "rotated" });
+
+    // Act
+    const result = await verifier.verify(token, AUDIENCE);
+
+    // Assert
+    expect(result.ok).toBe(true);
+    expect(keyCache.getKeys).toHaveBeenCalledTimes(2);
+    expect(keyCache.getKeys).toHaveBeenLastCalledWith({ signal: undefined, forceRefresh: true });
+  });
+
+  it("UnknownKidStillMissingAfterForcedRefresh_Returns401Json", async () => {
+    // Arrange
+    const { verifier, keyCache } = createFixture();
+    const token = await signer.sign(validClaims(), { kid: "unknown" });
+
+    // Act
+    const result = await verifier.verify(token, AUDIENCE);
+
+    // Assert
+    await expectJsonError(result, 401);
+    expect(keyCache.getKeys).toHaveBeenCalledTimes(2);
+  });
+
+  it("KnownKid_DoesNotForceRefresh", async () => {
+    // Arrange
+    const { verifier, keyCache } = createFixture();
+    const token = await signer.sign(validClaims());
+
+    // Act
+    await verifier.verify(token, AUDIENCE);
+
+    // Assert
+    expect(keyCache.getKeys).toHaveBeenCalledOnce();
+  });
+
+  it("ForcedRefreshFails_Returns503Json", async () => {
+    // Arrange
+    const { verifier } = createFixture({
+      getKeys: async ({ forceRefresh } = {}) =>
+        forceRefresh ? Promise.reject(new KeyFetchError("down")) : [signer.jwk],
+    });
+    const token = await signer.sign(validClaims(), { kid: "unknown" });
+
+    // Act
+    const result = await verifier.verify(token, AUDIENCE);
+
+    // Assert
+    await expectJsonError(result, 503);
   });
 
   it("UnexpectedKeyCacheError_Propagates", async () => {

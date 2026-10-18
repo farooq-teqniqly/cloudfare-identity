@@ -1,26 +1,65 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createKeyCache, KeyFetchError } from "../../src/identity/key-cache.js";
+import { createAccessSigner } from "../helpers/access-token.js";
 
-const TEAM_DOMAIN = "https://team.cloudflareaccess.com";
-const CERTS_URL = `${TEAM_DOMAIN}/cdn-cgi/access/certs`;
-const KEYS = [{ kid: "key-1", kty: "RSA" }];
+let goodKey;
+let otherGoodKey;
+let teamCounter = 0;
 
-function certsResponse(cacheControl) {
+beforeAll(async () => {
+  goodKey = (await createAccessSigner("key-1")).jwk;
+  otherGoodKey = (await createAccessSigner("key-2")).jwk;
+});
+
+function certsResponse(keys, cacheControl) {
   const headers = cacheControl === undefined ? {} : { "Cache-Control": cacheControl };
-  return Response.json({ keys: KEYS }, { headers });
+  return Response.json({ keys }, { headers });
+}
+
+function createFakeCache(state) {
+  const entries = new Map();
+  return {
+    entries,
+    match: vi.fn(async (request) => {
+      const entry = entries.get(request.url);
+      return entry !== undefined && state.now < entry.expiresAt
+        ? entry.response.clone()
+        : undefined;
+    }),
+    put: vi.fn(async (request, response) => {
+      const maxAge = /max-age=(\d+)/.exec(response.headers.get("Cache-Control") ?? "");
+      if (maxAge !== null) {
+        entries.set(request.url, {
+          response,
+          expiresAt: state.now + Number(maxAge[1]) * 1000,
+        });
+      }
+    }),
+  };
 }
 
 function createFixture({ fetchImpl } = {}) {
+  teamCounter += 1;
+  const domain = `https://team${teamCounter}.cloudflareaccess.com`;
   const state = { now: 1_000_000 };
-  const fetch = vi.fn(fetchImpl ?? (async () => certsResponse("public, max-age=300")));
+  const fetch = vi.fn(fetchImpl ?? (async () => certsResponse([goodKey], "public, max-age=300")));
   const logger = { warn: vi.fn() };
-  const cache = createKeyCache({ fetch, now: () => state.now, teamDomain: TEAM_DOMAIN, logger });
-  return { cache, fetch, logger, state };
+  const cache = createFakeCache(state);
+  const keyCache = createKeyCache({
+    fetch,
+    cache,
+    now: () => state.now,
+    teamDomain: domain,
+    logger,
+  });
+  return { keyCache, fetch, logger, state, cache, certsUrl: `${domain}/cdn-cgi/access/certs` };
 }
 
 describe("createKeyCache", () => {
   it.each([
     ["MissingFetch", { fetch: undefined }, /fetch must/],
+    ["MissingCache", { cache: undefined }, /cache must/],
+    ["CacheWithoutPut", { cache: { match: vi.fn() } }, /cache must/],
     ["MissingNow", { now: undefined }, /now must/],
     ["BlankTeamDomain", { teamDomain: " " }, /teamDomain must/],
     ["NonStringTeamDomain", { teamDomain: 3 }, /teamDomain must/],
@@ -29,8 +68,9 @@ describe("createKeyCache", () => {
     // Arrange
     const options = {
       fetch: vi.fn(),
+      cache: { match: vi.fn(), put: vi.fn() },
       now: () => 0,
-      teamDomain: TEAM_DOMAIN,
+      teamDomain: "https://team.cloudflareaccess.com",
       logger: { warn: vi.fn() },
       ...override,
     };
@@ -42,66 +82,42 @@ describe("createKeyCache", () => {
 });
 
 describe("KeyCache.getKeys", () => {
-  it("FirstCall_FetchesCertsUrlAndReturnsKeys", async () => {
+  it("EmptyCache_FetchesCertsUrlStoresAndReturnsKeys", async () => {
     // Arrange
-    const { cache, fetch } = createFixture();
+    const { keyCache, fetch, cache, certsUrl } = createFixture();
 
     // Act
-    const keys = await cache.getKeys();
+    const keys = await keyCache.getKeys();
 
     // Assert
-    expect(keys).toEqual(KEYS);
+    expect(keys).toEqual([goodKey]);
     expect(fetch).toHaveBeenCalledOnce();
-    expect(fetch.mock.calls[0][0]).toBe(CERTS_URL);
+    expect(fetch.mock.calls[0][0]).toBe(certsUrl);
+    expect(cache.entries.has(certsUrl)).toBe(true);
   });
 
-  it("CallerAbortsSignal_AbortsTheKeyRequest", async () => {
+  it("CachedWithinLifetime_DoesNotFetchAgain", async () => {
     // Arrange
-    const { cache, fetch } = createFixture();
-    const controller = new AbortController();
-    await cache.getKeys({ signal: controller.signal });
-    const requestSignal = fetch.mock.calls[0][1].signal;
+    const { keyCache, fetch, state } = createFixture();
+    await keyCache.getKeys();
+    state.now += 299_000;
 
     // Act
-    controller.abort();
+    const keys = await keyCache.getKeys();
 
     // Assert
-    expect(requestSignal.aborted).toBe(true);
-  });
-
-  it.each([
-    ["MaxAgeHeader", "public, max-age=300", 299_000],
-    ["NoMaxAgeUsesDefaultLifetime", undefined, 59_000],
-  ])("%s_SecondCallWithinLifetime_DoesNotFetchAgain", async (_scenario, cacheControl, elapsed) => {
-    // Arrange
-    const { cache, fetch, state } = createFixture({
-      fetchImpl: async () => certsResponse(cacheControl),
-    });
-    await cache.getKeys();
-    state.now += elapsed;
-
-    // Act
-    const keys = await cache.getKeys();
-
-    // Assert
-    expect(keys).toEqual(KEYS);
+    expect(keys).toEqual([goodKey]);
     expect(fetch).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ["MaxAgeHeader", "public, max-age=300", 300_000],
-    ["NoMaxAgeUsesDefaultLifetime", undefined, 60_000],
-    ["MaxAgeZero", "max-age=0", 0],
-  ])("%s_CallAtExpiry_FetchesAgain", async (_scenario, cacheControl, elapsed) => {
+  it("CacheEntryExpired_FetchesAgain", async () => {
     // Arrange
-    const { cache, fetch, state } = createFixture({
-      fetchImpl: async () => certsResponse(cacheControl),
-    });
-    await cache.getKeys();
-    state.now += elapsed;
+    const { keyCache, fetch, state } = createFixture();
+    await keyCache.getKeys();
+    state.now += 300_000;
 
     // Act
-    await cache.getKeys();
+    await keyCache.getKeys();
 
     // Assert
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -112,53 +128,220 @@ describe("KeyCache.getKeys", () => {
     ["NonOkStatus", async () => new Response("nope", { status: 500 })],
     ["NonJsonBody", async () => new Response("<html>", { status: 200 })],
     ["BodyWithoutKeys", async () => Response.json({ keys: "x" })],
+    ["EmptyKeysArray", async () => certsResponse([], "max-age=300")],
+    ["NoUsableKeys", async () => certsResponse([null, { kid: "k", kty: "RSA" }], "max-age=300")],
   ])("%s_NothingCached_ThrowsKeyFetchError", async (_scenario, fetchImpl) => {
     // Arrange
-    const { cache } = createFixture({ fetchImpl });
+    const { keyCache } = createFixture({ fetchImpl });
 
     // Act / Assert
-    await expect(cache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+    await expect(keyCache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
   });
 
-  it("RefreshFailsWithExpiredCache_ReturnsStaleKeysAndWarns", async () => {
+  it("FetchFailsAfterCacheExpired_ThrowsKeyFetchErrorInsteadOfServingExpiredKeys", async () => {
     // Arrange
-    const responses = [certsResponse("max-age=10"), new Response("down", { status: 503 })];
-    const { cache, logger, state } = createFixture({ fetchImpl: async () => responses.shift() });
-    await cache.getKeys();
+    const responses = [
+      certsResponse([goodKey], "max-age=10"),
+      new Response("down", { status: 503 }),
+    ];
+    const { keyCache, state } = createFixture({ fetchImpl: async () => responses.shift() });
+    await keyCache.getKeys();
     state.now += 10_000;
 
+    // Act / Assert
+    await expect(keyCache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+  });
+
+  it("FailedFetch_NextCallFetchesAgain", async () => {
+    // Arrange
+    const responses = [
+      new Response("down", { status: 503 }),
+      certsResponse([goodKey], "max-age=300"),
+    ];
+    const { keyCache, fetch } = createFixture({ fetchImpl: async () => responses.shift() });
+    await expect(keyCache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+
     // Act
-    const keys = await cache.getKeys();
+    const keys = await keyCache.getKeys();
 
     // Assert
-    expect(keys).toEqual(KEYS);
+    expect(keys).toEqual([goodKey]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("SomeKeysUnusable_ReturnsOnlyUsableKeysAndCachesForSixtySeconds", async () => {
+    // Arrange
+    const malformed = [null, { kid: "no-material", kty: "RSA", e: "AQAB" }, { kty: "RSA" }];
+    const { keyCache, fetch, state } = createFixture({
+      fetchImpl: async () => certsResponse([...malformed, goodKey], "public, max-age=3600"),
+    });
+
+    // Act
+    const keys = await keyCache.getKeys();
+    state.now += 59_000;
+    await keyCache.getKeys();
+    const fetchesWithinMinute = fetch.mock.calls.length;
+    state.now += 1_000;
+    await keyCache.getKeys();
+
+    // Assert
+    expect(keys).toEqual([goodKey]);
+    expect(fetchesWithinMinute).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("CachedDocumentInvalid_WarnsAndRefetches", async () => {
+    // Arrange
+    const { keyCache, fetch, logger, cache, certsUrl } = createFixture();
+    cache.entries.set(certsUrl, {
+      response: Response.json({ keys: [null] }),
+      expiresAt: Number.POSITIVE_INFINITY,
+    });
+
+    // Act
+    const keys = await keyCache.getKeys();
+
+    // Assert
+    expect(keys).toEqual([goodKey]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(logger.warn).toHaveBeenCalledWith(
+      "cached signing keys are unusable",
+      expect.any(Object),
+    );
+  });
+
+  it("CacheMatchThrows_WarnsAndFetches", async () => {
+    // Arrange
+    const { keyCache, fetch, logger, cache } = createFixture();
+    cache.match.mockRejectedValueOnce(new Error("cache down"));
+
+    // Act
+    const keys = await keyCache.getKeys();
+
+    // Assert
+    expect(keys).toEqual([goodKey]);
+    expect(fetch).toHaveBeenCalledOnce();
     expect(logger.warn).toHaveBeenCalledOnce();
   });
 
-  it("ConcurrentCallsOnColdCache_ShareOneFetch", async () => {
+  it("ConcurrentCallsOnEmptyCache_ShareOneFetch", async () => {
     // Arrange
-    const { cache, fetch } = createFixture();
+    const { keyCache, fetch } = createFixture();
 
     // Act
-    const results = await Promise.all([cache.getKeys(), cache.getKeys(), cache.getKeys()]);
+    const results = await Promise.all([keyCache.getKeys(), keyCache.getKeys(), keyCache.getKeys()]);
 
     // Assert
     expect(fetch).toHaveBeenCalledOnce();
-    expect(results).toEqual([KEYS, KEYS, KEYS]);
+    expect(results).toEqual([[goodKey], [goodKey], [goodKey]]);
   });
 
-  it("FailedRefresh_NextCallFetchesAgain", async () => {
+  it("CallerAbortsWhileOtherCallerWaits_OtherCallerStillReceivesKeys", async () => {
     // Arrange
-    const responses = [new Response("down", { status: 503 }), certsResponse("max-age=300")];
-    const { cache, fetch } = createFixture({ fetchImpl: async () => responses.shift() });
-    await expect(cache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { keyCache, fetch } = createFixture({
+      fetchImpl: async () => {
+        await gate;
+        return certsResponse([goodKey], "public, max-age=300");
+      },
+    });
+    const controller = new AbortController();
+    const aborted = keyCache.getKeys({ signal: controller.signal });
+    const other = keyCache.getKeys();
 
     // Act
-    const keys = await cache.getKeys();
+    controller.abort();
+    release();
 
     // Assert
-    expect(keys).toEqual(KEYS);
+    await expect(aborted).rejects.toThrow(KeyFetchError);
+    await expect(other).resolves.toEqual([goodKey]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("SignalAlreadyAborted_ThrowsKeyFetchErrorWithoutFetching", async () => {
+    // Arrange
+    const { keyCache, fetch } = createFixture();
+    const controller = new AbortController();
+    controller.abort();
+
+    // Act / Assert
+    await expect(keyCache.getKeys({ signal: controller.signal })).rejects.toThrow(KeyFetchError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("KeyCache.getKeys forceRefresh", () => {
+  it("ForceRefresh_SkipsCacheAndReturnsNewKeys", async () => {
+    // Arrange
+    const responses = [
+      certsResponse([goodKey], "max-age=300"),
+      certsResponse([goodKey, otherGoodKey], "max-age=300"),
+    ];
+    const { keyCache, fetch } = createFixture({ fetchImpl: async () => responses.shift() });
+    await keyCache.getKeys();
+
+    // Act
+    const keys = await keyCache.getKeys({ forceRefresh: true });
+
+    // Assert
+    expect(keys).toEqual([goodKey, otherGoodKey]);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ConcurrentForcedRefreshes_ShareOneFetch", async () => {
+    // Arrange
+    const { keyCache, fetch } = createFixture();
+
+    // Act
+    await Promise.all([
+      keyCache.getKeys({ forceRefresh: true }),
+      keyCache.getKeys({ forceRefresh: true }),
+    ]);
+
+    // Assert
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("RepeatedForcedRefreshWithinCooldown_ReusesOutcome", async () => {
+    // Arrange
+    const { keyCache, fetch, state } = createFixture();
+    await keyCache.getKeys({ forceRefresh: true });
+    state.now += 4_999;
+
+    // Act
+    await keyCache.getKeys({ forceRefresh: true });
+
+    // Assert
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("ForcedRefreshAfterCooldown_FetchesAgain", async () => {
+    // Arrange
+    const { keyCache, fetch, state } = createFixture();
+    await keyCache.getKeys({ forceRefresh: true });
+    state.now += 5_000;
+
+    // Act
+    await keyCache.getKeys({ forceRefresh: true });
+
+    // Assert
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("FailedForcedRefreshWithinCooldown_RepeatsTheFailureWithoutFetching", async () => {
+    // Arrange
+    const { keyCache, fetch } = createFixture({
+      fetchImpl: async () => new Response("down", { status: 503 }),
+    });
+    await expect(keyCache.getKeys({ forceRefresh: true })).rejects.toBeInstanceOf(KeyFetchError);
+
+    // Act / Assert
+    await expect(keyCache.getKeys({ forceRefresh: true })).rejects.toBeInstanceOf(KeyFetchError);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });
 
@@ -174,8 +357,8 @@ describe("KeyCache.getKeys timeout", () => {
       new Promise((_resolve, reject) => {
         signal?.addEventListener("abort", () => reject(signal.reason));
       });
-    const { cache } = createFixture({ fetchImpl: hangUntilAborted });
-    const outcome = expect(cache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+    const { keyCache } = createFixture({ fetchImpl: hangUntilAborted });
+    const outcome = expect(keyCache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
 
     // Act
     await vi.advanceTimersByTimeAsync(10_000);
