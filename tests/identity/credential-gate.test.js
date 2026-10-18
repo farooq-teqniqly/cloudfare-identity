@@ -32,6 +32,28 @@ describe("checkCredential", () => {
     expect(result).toEqual({ ok: true, application: "App.A" });
   });
 
+  it("DifferentlyCasedApplication_ReturnsRegisteredApplicationName", async () => {
+    // Arrange
+    const request = requestWith({ [APPLICATION_HEADER]: "app.a", [CREDENTIAL_HEADER]: "key-a" });
+
+    // Act
+    const result = await checkCredential(request, ENV, SECRETS);
+
+    // Assert
+    expect(result).toEqual({ ok: true, application: "App.A" });
+  });
+
+  it("DifferentlyCasedApplicationWithOtherCredential_ReturnsJson404", async () => {
+    // Arrange
+    const request = requestWith({ [APPLICATION_HEADER]: "APP.A", [CREDENTIAL_HEADER]: "key-b" });
+
+    // Act
+    const result = await checkCredential(request, ENV, SECRETS);
+
+    // Assert
+    await expectJson404(result);
+  });
+
   it("DefaultMapping_AcceptsTrainfreeAdminWithAdminInternalKey", async () => {
     // Arrange
     const request = requestWith({
@@ -59,7 +81,6 @@ describe("checkCredential", () => {
     ["WrongCredential", { [APPLICATION_HEADER]: "App.A", [CREDENTIAL_HEADER]: "nope" }],
     ["MissingCredential", { [APPLICATION_HEADER]: "App.A" }],
     ["EmptyCredential", { [APPLICATION_HEADER]: "App.A", [CREDENTIAL_HEADER]: "" }],
-    ["WrongCaseApplication", { [APPLICATION_HEADER]: "app.a", [CREDENTIAL_HEADER]: "key-a" }],
     ["UnknownApplication", { [APPLICATION_HEADER]: "App.Z", [CREDENTIAL_HEADER]: "key-a" }],
     ["MissingApplication", { [CREDENTIAL_HEADER]: "key-a" }],
     ["PrototypeKeyApplication", { [APPLICATION_HEADER]: "toString", [CREDENTIAL_HEADER]: "x" }],

@@ -61,31 +61,43 @@ function assertValidArguments(request, env, credentialSecrets) {
   assertValidCredentialSecrets(credentialSecrets);
 }
 
+// Registration compares names with SQLite's NOCASE collation, which folds ASCII only.
+function foldAsciiCase(text) {
+  return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+function findRegisteredApplication(credentialSecrets, application) {
+  const folded = foldAsciiCase(application);
+  return Object.keys(credentialSecrets).find((name) => foldAsciiCase(name) === folded);
+}
+
 function denied() {
   return { ok: false, response: jsonError(404, "Not found.") };
 }
 
 /**
  * Checks that a request names a registered application and presents that application's
- * credential, before any token is evaluated. Every failure is an indistinguishable `404`.
+ * credential, before any token is evaluated. Application names match ignoring ASCII case, as
+ * registration does. Every failure is an indistinguishable `404`.
  *
  * @param {Request} request - The incoming request.
  * @param {Record<string, unknown>} env - The Worker environment holding the credential secrets.
  * @param {Readonly<Record<string, string>>} [credentialSecrets] - Application name to secret
  *   name; defaults to `CREDENTIAL_SECRETS`.
  * @returns {Promise<{ ok: true, application: string } | { ok: false, response: Response }>}
- *   The verified application name, or the `404` JSON response to return.
+ *   The registered application name (as keyed in the map), or the `404` JSON response to return.
  * @throws {TypeError} If `request`, `env`, or `credentialSecrets` is not the expected type, or
  *   if a `credentialSecrets` value is not a non-empty string or two applications share a secret.
  */
 export async function checkCredential(request, env, credentialSecrets = CREDENTIAL_SECRETS) {
   assertValidArguments(request, env, credentialSecrets);
 
-  const application = request.headers.get(APPLICATION_HEADER) ?? "";
   const presented = request.headers.get(CREDENTIAL_HEADER) ?? "";
-  const secretName = Object.hasOwn(credentialSecrets, application)
-    ? credentialSecrets[application]
-    : undefined;
+  const application = findRegisteredApplication(
+    credentialSecrets,
+    request.headers.get(APPLICATION_HEADER) ?? "",
+  );
+  const secretName = application === undefined ? undefined : credentialSecrets[application];
   const expected = secretName === undefined ? undefined : env[secretName];
 
   const isUsable = typeof expected === "string" && expected !== "" && presented !== "";
