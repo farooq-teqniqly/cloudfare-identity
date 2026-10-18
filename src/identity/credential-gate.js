@@ -32,6 +32,35 @@ async function isEqualInConstantTime(presented, expected) {
   return difference === 0;
 }
 
+// Stands in for the secret when none is usable so every request pays for the same hashing.
+const ABSENT_SECRET_PLACEHOLDER = "absent-secret-placeholder";
+
+function assertValidCredentialSecrets(credentialSecrets) {
+  const seen = new Set();
+  for (const [application, secretName] of Object.entries(credentialSecrets)) {
+    if (typeof secretName !== "string" || secretName === "") {
+      throw new TypeError(`credentialSecrets["${application}"] must be a non-empty string.`);
+    }
+    if (seen.has(secretName)) {
+      throw new TypeError("credentialSecrets must not map multiple applications to one secret.");
+    }
+    seen.add(secretName);
+  }
+}
+
+function assertValidArguments(request, env, credentialSecrets) {
+  if (!(request instanceof Request)) {
+    throw new TypeError("request must be a Request.");
+  }
+  if (typeof env !== "object" || env === null) {
+    throw new TypeError("env must be an object.");
+  }
+  if (typeof credentialSecrets !== "object" || credentialSecrets === null) {
+    throw new TypeError("credentialSecrets must be an object.");
+  }
+  assertValidCredentialSecrets(credentialSecrets);
+}
+
 function denied() {
   return { ok: false, response: jsonError(404, "Not found.") };
 }
@@ -46,18 +75,11 @@ function denied() {
  *   name; defaults to `CREDENTIAL_SECRETS`.
  * @returns {Promise<{ ok: true, application: string } | { ok: false, response: Response }>}
  *   The verified application name, or the `404` JSON response to return.
- * @throws {TypeError} If `request`, `env`, or `credentialSecrets` is not the expected type.
+ * @throws {TypeError} If `request`, `env`, or `credentialSecrets` is not the expected type, or
+ *   if a `credentialSecrets` value is not a non-empty string or two applications share a secret.
  */
 export async function checkCredential(request, env, credentialSecrets = CREDENTIAL_SECRETS) {
-  if (!(request instanceof Request)) {
-    throw new TypeError("request must be a Request.");
-  }
-  if (typeof env !== "object" || env === null) {
-    throw new TypeError("env must be an object.");
-  }
-  if (typeof credentialSecrets !== "object" || credentialSecrets === null) {
-    throw new TypeError("credentialSecrets must be an object.");
-  }
+  assertValidArguments(request, env, credentialSecrets);
 
   const application = request.headers.get(APPLICATION_HEADER) ?? "";
   const presented = request.headers.get(CREDENTIAL_HEADER) ?? "";
@@ -66,11 +88,13 @@ export async function checkCredential(request, env, credentialSecrets = CREDENTI
     : undefined;
   const expected = secretName === undefined ? undefined : env[secretName];
 
-  if (typeof expected !== "string" || expected === "" || presented === "") {
-    return denied();
+  const isUsable = typeof expected === "string" && expected !== "" && presented !== "";
+  const isMatch = await isEqualInConstantTime(
+    presented,
+    isUsable ? expected : ABSENT_SECRET_PLACEHOLDER,
+  );
+  if (isUsable && isMatch) {
+    return { ok: true, application };
   }
-  if (!(await isEqualInConstantTime(presented, expected))) {
-    return denied();
-  }
-  return { ok: true, application };
+  return denied();
 }
