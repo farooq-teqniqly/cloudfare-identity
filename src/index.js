@@ -12,7 +12,7 @@ function teamDomainFor(env) {
   if (typeof name !== "string" || !TEAM_NAME_PATTERN.test(name)) {
     throw new TypeError("ACCESS_TEAM_DOMAIN must be a valid team name.");
   }
-  return `https://${name}.cloudflareaccess.com`;
+  return `https://${name.toLowerCase()}.cloudflareaccess.com`;
 }
 
 function methodNotAllowed() {
@@ -99,7 +99,7 @@ export function createWorker({
     try {
       return await handler.handle(request, env);
     } catch (error) {
-      logger.warn("identity request failed", { message: error.message });
+      logger.warn("identity request failed", { message: error.message, stack: error.stack });
       return jsonError(503, "Service unavailable.");
     }
   }

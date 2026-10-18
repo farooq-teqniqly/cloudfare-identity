@@ -210,6 +210,24 @@ describe("worker.fetch /v1/identity", () => {
     );
   });
 
+  it("MixedCaseTeamDomain_Returns200AndFetchesKeysFromLowercaseHost", async () => {
+    // Arrange
+    const { identityWorker, env, keyFetch } = createFixture();
+
+    // Act
+    const response = await identityWorker.fetch(await identityRequest(), {
+      ...env,
+      ACCESS_TEAM_DOMAIN: "Team",
+    });
+
+    // Assert
+    expect(response.status).toBe(200);
+    expect(keyFetch).toHaveBeenCalledWith(
+      "https://team.cloudflareaccess.com/cdn-cgi/access/certs",
+      expect.anything(),
+    );
+  });
+
   it("SecondRequest_ReusesCachedKeys", async () => {
     // Arrange
     const { identityWorker, env, keyFetch } = createFixture();
@@ -270,6 +288,7 @@ describe("worker.fetch /v1/identity", () => {
     expect(response.headers.get("content-type")).toContain("application/json");
     expect(logger.warn).toHaveBeenCalledWith("identity request failed", {
       message: "env.DB must be a D1 database with a prepare function.",
+      stack: expect.stringContaining("TypeError"),
     });
   });
 });
