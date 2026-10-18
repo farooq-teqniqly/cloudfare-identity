@@ -73,6 +73,24 @@ describe("deriveSessionId", () => {
   });
 
   it.each([
+    ["Empty", 0],
+    ["Short", 8],
+  ])("Digest%sResult_ReturnsUndefinedAndLogsWarning", async (_scenario, length) => {
+    // Arrange
+    const logger = { warn: vi.fn() };
+    const digest = vi.fn().mockResolvedValue(new Uint8Array(length).buffer);
+
+    // Act
+    const sessionId = await deriveSessionId("nonce-a", { logger, digest });
+
+    // Assert
+    expect(sessionId).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith("session id could not be derived", {
+      message: "digest returned fewer than 16 bytes",
+    });
+  });
+
+  it.each([
     ["Null", null, "null"],
     ["Undefined", undefined, "undefined"],
     ["String", "boom", "boom"],

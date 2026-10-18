@@ -32,6 +32,9 @@ export async function deriveSessionId(
 
   try {
     const hash = new Uint8Array(await digest(new TextEncoder().encode(nonce)));
+    if (hash.length < SESSION_ID_BYTES) {
+      throw new RangeError(`digest returned fewer than ${SESSION_ID_BYTES} bytes`);
+    }
     return Array.from(hash.slice(0, SESSION_ID_BYTES), (byte) =>
       byte.toString(16).padStart(2, "0"),
     ).join("");
