@@ -90,6 +90,17 @@ Without `--remote`, `d1 execute` queries a local database, not production.
 
 The Worker needs `ACCESS_TEAM_DOMAIN` (the team name in `https://<team>.cloudflareaccess.com`) as a variable, and one credential secret per application, named `<CALLER>_INTERNAL_KEY` (`ADMIN_INTERNAL_KEY` for `Trainfree.Admin`). Without a valid `ACCESS_TEAM_DOMAIN` the endpoint answers `503`.
 
+### Adding an application secret
+
+The secret is the value the application sends in `X-Identity-Credential`. A caller whose secret is not set is refused, so set it before the application's first call. Never commit it or put it in `wrangler.jsonc`.
+
+1. **Generate a value.** Use a long random string, for example `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`.
+2. **Deployed Worker.** Run `npx wrangler secret put ADMIN_INTERNAL_KEY` and paste the value at the prompt (replace `ADMIN_INTERNAL_KEY` with the application's secret name). Run `npx wrangler secret list` to confirm the name is present; wrangler never shows the value. Rotating is the same command with a new value, after which the application must send the new one.
+3. **Local development.** Copy `.dev.vars.example` to `.dev.vars` (git-ignored), uncomment `ADMIN_INTERNAL_KEY`, and set a throwaway value. `npm run dev` reads it.
+4. **Give the application its copy.** Store the same value in the calling application's own secret store, and send it as `X-Identity-Credential` with `X-Identity-Application: Trainfree.Admin`.
+
+To register a new application, add its name and secret name to `CREDENTIAL_SECRETS` in `src/identity/credential-gate.js`, then repeat the steps above with that secret name.
+
 ## Downloading the database to a development machine
 
 Exports the remote D1 database to a SQL file, then loads it into the local database that `npm run dev` uses. The export contains real identities (emails), so it goes in the git-ignored `backups/` folder and is never committed.
