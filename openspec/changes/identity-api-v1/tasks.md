@@ -12,7 +12,7 @@
 ## 3. Resolving a login
 
 - [x] 3.1 #11 App credential gate returns 404 before token evaluation (secret named <CALLER>_INTERNAL_KEY, e.g. ADMIN_INTERNAL_KEY)
-- [ ] 3.2 #12 Token verification against Access keys with caching
+- [x] 3.2 #12 Token verification against Access keys with caching
 - [ ] 3.3 #13 GET /v1/identity resolves a login to user and role
 
 ## 4. Trainfree and deploy
