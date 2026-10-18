@@ -3,3 +3,5 @@
 # ENVIRONMENT=local
 # VERSION=v0.0.1
 # COMMIT=abc1234
+# ACCESS_TEAM_DOMAIN=your-team
+# ADMIN_INTERNAL_KEY=local-admin-credential

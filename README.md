@@ -84,6 +84,12 @@ npx wrangler d1 execute cloudfare-identity --remote --command "SELECT l.provider
 
 Without `--remote`, `d1 execute` queries a local database, not production.
 
+## Resolving a login
+
+`GET /v1/identity` resolves a signed-in login to `{ email, userId, role }`, plus `sessionId` when the Access token carries a per-login identifier. A caller sends `X-Identity-Application` (a registered application name, for example `Trainfree.Admin`), `X-Identity-Credential` (that application's credential), and the end user's token in the `CF_Authorization` cookie. Unidentified callers get `404`, refused tokens `401`, logins with no role in the application `403`, and signing key or data store failures `503`, all as `{ "error": string }`.
+
+The Worker needs `ACCESS_TEAM_DOMAIN` (the team name in `https://<team>.cloudflareaccess.com`) as a variable, and one credential secret per application, named `<CALLER>_INTERNAL_KEY` (`ADMIN_INTERNAL_KEY` for `Trainfree.Admin`). Without a valid `ACCESS_TEAM_DOMAIN` the endpoint answers `503`.
+
 ## Downloading the database to a development machine
 
 Exports the remote D1 database to a SQL file, then loads it into the local database that `npm run dev` uses. The export contains real identities (emails), so it goes in the git-ignored `backups/` folder and is never committed.
