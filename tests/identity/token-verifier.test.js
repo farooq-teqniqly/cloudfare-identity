@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { KeyFetchError } from "../../src/identity/key-cache.js";
 import { createTokenVerifier } from "../../src/identity/token-verifier.js";
 import { base64url, createAccessSigner } from "../helpers/access-token.js";
@@ -277,5 +277,41 @@ describe("TokenVerifier.verify", () => {
 
     // Act / Assert
     await expect(verifier.verify(token, AUDIENCE)).rejects.toThrow(RangeError);
+  });
+});
+
+describe("TokenVerifier.verify without Buffer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("RuntimeLacksBuffer_ValidTokenStillVerifies", async () => {
+    // Arrange
+    const { verifier } = createFixture();
+    const token = await signer.sign(validClaims());
+    vi.stubGlobal("Buffer", undefined);
+
+    // Act
+    const result = await verifier.verify(token, AUDIENCE);
+
+    // Assert
+    expect(result.ok).toBe(true);
+  });
+
+  it.each([
+    ["StandardAlphabetPlus", "ab+c"],
+    ["StandardAlphabetSlash", "ab/c"],
+    ["PaddingCharacter", "abcd=="],
+    ["ImpossibleLength", "abcde"],
+  ])("%s_InSignature_Returns401Json", async (_scenario, badSignature) => {
+    // Arrange
+    const { verifier } = createFixture();
+    const [header, payload] = (await signer.sign(validClaims())).split(".");
+
+    // Act
+    const result = await verifier.verify(`${header}.${payload}.${badSignature}`, AUDIENCE);
+
+    // Assert
+    await expectJsonError(result, 401);
   });
 });

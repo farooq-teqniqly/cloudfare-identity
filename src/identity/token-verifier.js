@@ -4,6 +4,8 @@ import { KeyFetchError } from "./key-cache.js";
 const SUPPORTED_ALGORITHM = "RS256";
 const IMPORT_ALGORITHM = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
+const BASE64URL_PATTERN = /^[A-Za-z0-9_-]*$/;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -19,7 +21,13 @@ function isPlainObject(value) {
 }
 
 function decodeSegment(segment) {
-  return Uint8Array.from(Buffer.from(segment, "base64url"));
+  // Buffer is absent from the Workers runtime unless nodejs_compat is on, so decode with atob.
+  if (!BASE64URL_PATTERN.test(segment) || segment.length % 4 === 1) {
+    reject("segment is not canonical base64url");
+  }
+  const base64 = segment.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
 function decodeJson(segment, name) {
