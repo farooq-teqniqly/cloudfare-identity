@@ -36,7 +36,7 @@ export async function deriveSessionId(
       byte.toString(16).padStart(2, "0"),
     ).join("");
   } catch (error) {
-    logger.warn("session id could not be derived", { message: error.message });
+    logger.warn("session id could not be derived", { message: error?.message ?? String(error) });
     return undefined;
   }
 }

@@ -73,6 +73,23 @@ describe("deriveSessionId", () => {
   });
 
   it.each([
+    ["Null", null, "null"],
+    ["Undefined", undefined, "undefined"],
+    ["String", "boom", "boom"],
+  ])("DigestRejectsWith%s_ReturnsUndefinedAndLogsWarning", async (_scenario, reason, message) => {
+    // Arrange
+    const logger = { warn: vi.fn() };
+    const digest = vi.fn().mockRejectedValue(reason);
+
+    // Act
+    const sessionId = await deriveSessionId("nonce-a", { logger, digest });
+
+    // Assert
+    expect(sessionId).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith("session id could not be derived", { message });
+  });
+
+  it.each([
     ["MissingOptions", undefined, /logger must/],
     ["LoggerWithoutWarn", { logger: {} }, /logger must/],
     ["DigestNotAFunction", { logger: { warn: vi.fn() }, digest: "no" }, /digest must/],
