@@ -51,9 +51,10 @@ function storedCacheControl(upstream, ageHeader, isComplete) {
   if (NON_CACHEABLE_PATTERN.test(directives)) {
     return null;
   }
-  const maxAge = /max-age="?(\d+)"?/.exec(directives);
+  const maxAge = /(?:^|,)\s*max-age="?(\d+)"?\s*(?:,|$)/.exec(directives);
   const age = /^\d+$/.test(ageHeader ?? "") ? Number(ageHeader) : 0;
-  const seconds = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Math.max(0, Number(maxAge[1]) - age);
+  const lifetime = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Number(maxAge[1]);
+  const seconds = Math.max(0, lifetime - age);
   return `public, max-age=${isComplete ? seconds : Math.min(seconds, DEFAULT_MAX_AGE_SECONDS)}`;
 }
 

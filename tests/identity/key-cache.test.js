@@ -357,6 +357,36 @@ describe("KeyCache.getKeys", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("ResponseWithAgeAndNoMaxAge_StoresOnlyTheRemainingDefaultLifetime", async () => {
+    // Arrange
+    const { keyCache, fetch, state } = createFixture({
+      fetchImpl: async () => Response.json({ keys: [goodKey] }, { headers: { Age: "59" } }),
+    });
+    await keyCache.getKeys();
+    state.now += 2_000;
+
+    // Act
+    await keyCache.getKeys();
+
+    // Assert
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ExtensionDirectiveContainingMaxAge_FallsBackToDefaultLifetime", async () => {
+    // Arrange
+    const { keyCache, fetch, state } = createFixture({
+      fetchImpl: async () => certsResponse([goodKey], "public, x-max-age=3600"),
+    });
+    await keyCache.getKeys();
+    state.now += 61_000;
+
+    // Act
+    await keyCache.getKeys();
+
+    // Assert
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("CachePutRejects_WarnsAndReturnsFetchedKeys", async () => {
     // Arrange
     const { keyCache, cache, logger } = createFixture();
