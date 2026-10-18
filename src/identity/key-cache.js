@@ -1,14 +1,9 @@
 const CERTS_PATH = "/cdn-cgi/access/certs";
 const FETCH_TIMEOUT_MS = 5000;
 const FORCED_REFRESH_COOLDOWN_MS = 5000;
-const INCOMPLETE_SET_CACHE_CONTROL = "public, max-age=60";
+const DEFAULT_MAX_AGE_SECONDS = 60;
+const NON_CACHEABLE_PATTERN = /\b(?:no-store|no-cache|private)\b/;
 const IMPORT_ALGORITHM = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
-
-// A forced refresh is triggered by an untrusted input (a token's kid), so repeated unknown kids
-// must not each cost an upstream fetch. The window runs from when the shared refresh settles,
-// and every caller in it awaits that same outcome. Module scope so it holds across cache
-// instances in one isolate.
-const forcedRefreshes = new Map();
 
 /** Raised when usable signing keys cannot be obtained from the cache or the key endpoint. */
 export class KeyFetchError extends Error {
@@ -46,6 +41,19 @@ async function sanitizeKeys(document) {
   );
   const keys = candidates.filter((_key, index) => results[index].status === "fulfilled");
   return keys.length === 0 ? null : { keys, isComplete: keys.length === document.keys.length };
+}
+
+// Returns the Cache-Control to store the keys under, or null when the endpoint forbids storing
+// them. An incomplete set is never kept longer than the default, so a rotated-in key that
+// failed to import is retried soon.
+function storedCacheControl(upstream, isComplete) {
+  const directives = (upstream ?? "").toLowerCase();
+  if (NON_CACHEABLE_PATTERN.test(directives)) {
+    return null;
+  }
+  const maxAge = /max-age=(\d+)/.exec(directives);
+  const seconds = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Number(maxAge[1]);
+  return `public, max-age=${isComplete ? seconds : Math.min(seconds, DEFAULT_MAX_AGE_SECONDS)}`;
 }
 
 function withCallerSignal(promise, signal) {
@@ -102,37 +110,67 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
   const url = `${teamDomain}${CERTS_PATH}`;
   const cacheKey = new Request(url);
   let inFlight;
+  let networkRefresh;
+  let lastForced;
 
+  async function loadFromEndpoint(signal) {
+    const response = await fetch(url, { signal });
+    if (!response.ok) {
+      throw new Error(`key endpoint responded ${response.status}`);
+    }
+    const sanitized = await sanitizeKeys(await response.json());
+    if (sanitized === null) {
+      throw new TypeError("key endpoint body has no usable keys");
+    }
+    const cacheControl = storedCacheControl(
+      response.headers.get("Cache-Control"),
+      sanitized.isComplete,
+    );
+    if (cacheControl !== null) {
+      try {
+        await cache.put(
+          cacheKey,
+          new Response(JSON.stringify({ keys: sanitized.keys }), {
+            headers: { "Content-Type": "application/json", "Cache-Control": cacheControl },
+          }),
+        );
+      } catch (error) {
+        logger.warn("signing keys could not be cached", { message: error.message });
+      }
+    }
+    return sanitized.keys;
+  }
+
+  // The deadline covers the whole load, not just the fetch, so a stalled import or cache write
+  // cannot leave every caller sharing this promise waiting forever.
   async function fetchAndStore() {
     const timeout = new AbortController();
-    const timer = setTimeout(
-      () => timeout.abort(new Error("key request timed out")),
-      FETCH_TIMEOUT_MS,
-    );
+    let timer;
+    const deadline = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const reason = new Error("key request timed out");
+        timeout.abort(reason);
+        reject(reason);
+      }, FETCH_TIMEOUT_MS);
+    });
+    const work = loadFromEndpoint(timeout.signal);
+    work.catch(() => {});
     try {
-      const response = await fetch(url, { signal: timeout.signal });
-      if (!response.ok) {
-        throw new Error(`key endpoint responded ${response.status}`);
-      }
-      const sanitized = await sanitizeKeys(await response.json());
-      if (sanitized === null) {
-        throw new TypeError("key endpoint body has no usable keys");
-      }
-      const cacheControl = sanitized.isComplete
-        ? (response.headers.get("Cache-Control") ?? "")
-        : INCOMPLETE_SET_CACHE_CONTROL;
-      await cache.put(
-        cacheKey,
-        new Response(JSON.stringify({ keys: sanitized.keys }), {
-          headers: { "Content-Type": "application/json", "Cache-Control": cacheControl },
-        }),
-      );
-      return sanitized.keys;
+      return await Promise.race([work, deadline]);
     } catch (error) {
       throw new KeyFetchError("Signing keys could not be fetched.", { cause: error });
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  // Ordinary loads and forced refreshes share one network refresh per instance, so two writers
+  // can never race to leave an older response in the cache.
+  function sharedNetworkRefresh() {
+    networkRefresh ??= fetchAndStore().finally(() => {
+      networkRefresh = undefined;
+    });
+    return networkRefresh;
   }
 
   async function readCached() {
@@ -150,28 +188,35 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
   }
 
   async function loadKeys() {
-    return (await readCached()) ?? fetchAndStore();
+    return (await readCached()) ?? sharedNetworkRefresh();
   }
 
-  function forcedRefresh() {
-    const existing = forcedRefreshes.get(url);
-    if (existing !== undefined && existing.expiresAt > now()) {
-      return existing.promise;
+  // A forced refresh is triggered by an untrusted input (a token's kid), so repeated unknown
+  // kids must not each cost an upstream fetch. Inside the cooldown a failure is repeated and a
+  // success falls back to the cache, which never yields expired or superseded keys.
+  async function forcedRefresh() {
+    if (lastForced !== undefined && now() < lastForced.until) {
+      if (lastForced.error !== undefined) {
+        throw lastForced.error;
+      }
+      return loadKeys();
     }
-    const promise = fetchAndStore();
-    const startCooldown = () =>
-      forcedRefreshes.set(url, { promise, expiresAt: now() + FORCED_REFRESH_COOLDOWN_MS });
-    promise.then(startCooldown, startCooldown);
-    forcedRefreshes.set(url, { promise, expiresAt: Number.POSITIVE_INFINITY });
-    return promise;
+    try {
+      const keys = await sharedNetworkRefresh();
+      lastForced = { until: now() + FORCED_REFRESH_COOLDOWN_MS };
+      return keys;
+    } catch (error) {
+      lastForced = { until: now() + FORCED_REFRESH_COOLDOWN_MS, error };
+      throw error;
+    }
   }
 
   return {
     /**
      * Returns the signing keys from the Cache API, fetching them when none are cached. Cached
      * documents are re-validated on every hit. Concurrent callers share one fetch; a caller's
-     * signal cancels only that caller's wait. Forced refreshes skip the cache and share one
-     * outcome per key URL for five seconds after they settle.
+     * signal cancels only that caller's wait. Forced refreshes skip the cache and, for
+     * five seconds after one settles, repeat its failure or fall back to the cache.
      *
      * @param {{ signal?: AbortSignal, forceRefresh?: boolean }} [options] - `signal` cancels this
      *   caller's wait; `forceRefresh` bypasses the cache.
@@ -179,11 +224,11 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
      * @throws {KeyFetchError} If no usable keys are cached or fetchable, or the signal aborts.
      */
     async getKeys({ signal, forceRefresh = false } = {}) {
-      if (forceRefresh) {
-        return withCallerSignal(forcedRefresh(), signal);
-      }
       if (signal?.aborted) {
         return withCallerSignal(Promise.resolve([]), signal);
+      }
+      if (forceRefresh) {
+        return withCallerSignal(forcedRefresh(), signal);
       }
       inFlight ??= loadKeys().finally(() => {
         inFlight = undefined;
