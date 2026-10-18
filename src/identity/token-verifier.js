@@ -27,7 +27,7 @@ function decodeSegment(segment) {
   }
   const base64 = segment.replaceAll("-", "+").replaceAll("_", "/");
   const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="));
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  return Uint8Array.from(binary, (character) => character.codePointAt(0));
 }
 
 function decodeJson(segment, name) {
