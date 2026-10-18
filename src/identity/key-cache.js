@@ -43,10 +43,10 @@ async function sanitizeKeys(document) {
   return keys.length === 0 ? null : { keys, isComplete: keys.length === document.keys.length };
 }
 
-// Returns the Cache-Control to store the keys under, or null when the endpoint forbids storing
-// them. An incomplete set is never kept longer than the default, so a rotated-in key that
-// failed to import is retried soon.
-function storedCacheControl(upstream, ageHeader, isComplete) {
+// Returns the seconds to keep the keys for, or null when the endpoint forbids storing them. An
+// incomplete set is never kept longer than the default, so a rotated-in key that failed to
+// import is retried soon.
+function storedLifetimeSeconds(upstream, ageHeader, isComplete) {
   const directives = (upstream ?? "").toLowerCase();
   if (NON_CACHEABLE_PATTERN.test(directives)) {
     return null;
@@ -55,7 +55,7 @@ function storedCacheControl(upstream, ageHeader, isComplete) {
   const age = /^\d+$/.test(ageHeader ?? "") ? Number(ageHeader) : 0;
   const lifetime = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Number(maxAge[1]);
   const seconds = Math.max(0, lifetime - age);
-  return `public, max-age=${isComplete ? seconds : Math.min(seconds, DEFAULT_MAX_AGE_SECONDS)}`;
+  return isComplete ? seconds : Math.min(seconds, DEFAULT_MAX_AGE_SECONDS);
 }
 
 function withCallerSignal(promise, signal) {
@@ -126,15 +126,23 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
     if (sanitized === null) {
       throw new TypeError("key endpoint body has no usable keys");
     }
-    const cacheControl = storedCacheControl(
+    const lifetime = storedLifetimeSeconds(
       response.headers.get("Cache-Control"),
       response.headers.get("Age"),
       sanitized.isComplete,
     );
     if (!signal.aborted) {
-      unstoredKeys = sanitized.keys;
+      // Non-cacheable keys are bounded by the forced-refresh cooldown alone; cacheable keys
+      // whose write fails must also not outlive the lifetime the response granted.
+      unstoredKeys = {
+        keys: sanitized.keys,
+        expiresAt: lifetime === null ? Infinity : now() + lifetime * 1000,
+      };
     }
-    if (cacheControl !== null && (await storeKeys(sanitized.keys, cacheControl, signal))) {
+    if (
+      lifetime !== null &&
+      (await storeKeys(sanitized.keys, `public, max-age=${lifetime}`, signal))
+    ) {
       unstoredKeys = undefined;
     }
     return sanitized.keys;
@@ -222,7 +230,9 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
       if (lastForced.error !== undefined) {
         throw lastForced.error;
       }
-      return unstoredKeys ?? loadKeys();
+      return unstoredKeys !== undefined && now() < unstoredKeys.expiresAt
+        ? unstoredKeys.keys
+        : loadKeys();
     }
     try {
       const keys = await sharedNetworkRefresh();

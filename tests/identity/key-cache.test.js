@@ -404,6 +404,31 @@ describe("KeyCache.getKeys", () => {
 });
 
 describe("KeyCache.getKeys forceRefresh", () => {
+  it("UnstoredKeysPastTheirRemainingLifetimeInsideCooldown_AreNotReused", async () => {
+    // Arrange
+    const responses = [
+      certsResponse([goodKey], "public, max-age=300"),
+      new Response(JSON.stringify({ keys: [otherGoodKey] }), {
+        headers: { "Cache-Control": "public, max-age=300", Age: "299" },
+      }),
+    ];
+    const { keyCache, fetch, cache, state } = createFixture({
+      fetchImpl: async () => responses.shift(),
+    });
+    await keyCache.getKeys();
+    cache.put.mockRejectedValue(new Error("quota exceeded"));
+    const refreshed = await keyCache.getKeys({ forceRefresh: true });
+    state.now += 2000;
+
+    // Act
+    const keys = await keyCache.getKeys({ forceRefresh: true });
+
+    // Assert
+    expect(refreshed).toEqual([otherGoodKey]);
+    expect(keys).toEqual([goodKey]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("ForceRefresh_SkipsCacheAndReturnsNewKeys", async () => {
     // Arrange
     const responses = [
