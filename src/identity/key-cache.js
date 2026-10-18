@@ -46,13 +46,14 @@ async function sanitizeKeys(document) {
 // Returns the Cache-Control to store the keys under, or null when the endpoint forbids storing
 // them. An incomplete set is never kept longer than the default, so a rotated-in key that
 // failed to import is retried soon.
-function storedCacheControl(upstream, isComplete) {
+function storedCacheControl(upstream, ageHeader, isComplete) {
   const directives = (upstream ?? "").toLowerCase();
   if (NON_CACHEABLE_PATTERN.test(directives)) {
     return null;
   }
-  const maxAge = /max-age=(\d+)/.exec(directives);
-  const seconds = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Number(maxAge[1]);
+  const maxAge = /max-age="?(\d+)"?/.exec(directives);
+  const age = /^\d+$/.test(ageHeader ?? "") ? Number(ageHeader) : 0;
+  const seconds = maxAge === null ? DEFAULT_MAX_AGE_SECONDS : Math.max(0, Number(maxAge[1]) - age);
   return `public, max-age=${isComplete ? seconds : Math.min(seconds, DEFAULT_MAX_AGE_SECONDS)}`;
 }
 
@@ -112,6 +113,8 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
   let inFlight;
   let networkRefresh;
   let lastForced;
+  let lastWrite = Promise.resolve();
+  let unstoredKeys;
 
   async function loadFromEndpoint(signal) {
     const response = await fetch(url, { signal });
@@ -124,21 +127,40 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
     }
     const cacheControl = storedCacheControl(
       response.headers.get("Cache-Control"),
+      response.headers.get("Age"),
       sanitized.isComplete,
     );
-    if (cacheControl !== null) {
-      try {
-        await cache.put(
-          cacheKey,
-          new Response(JSON.stringify({ keys: sanitized.keys }), {
-            headers: { "Content-Type": "application/json", "Cache-Control": cacheControl },
-          }),
-        );
-      } catch (error) {
-        logger.warn("signing keys could not be cached", { message: error.message });
-      }
+    if (!signal.aborted) {
+      unstoredKeys = sanitized.keys;
+    }
+    if (cacheControl !== null && (await storeKeys(sanitized.keys, cacheControl, signal))) {
+      unstoredKeys = undefined;
     }
     return sanitized.keys;
+  }
+
+  // Writes are chained so a write abandoned by a timeout cannot land after, and overwrite, the
+  // write of a later load; a load abandoned before its turn skips its write.
+  async function storeKeys(keys, cacheControl, signal) {
+    const write = lastWrite.then(async () => {
+      if (signal.aborted) {
+        return false;
+      }
+      await cache.put(
+        cacheKey,
+        new Response(JSON.stringify({ keys }), {
+          headers: { "Content-Type": "application/json", "Cache-Control": cacheControl },
+        }),
+      );
+      return true;
+    });
+    lastWrite = write.catch(() => false);
+    try {
+      return await write;
+    } catch (error) {
+      logger.warn("signing keys could not be cached", { message: error.message });
+      return false;
+    }
   }
 
   // The deadline covers the whole load, not just the fetch, so a stalled import or cache write
@@ -199,7 +221,7 @@ export function createKeyCache({ fetch, cache, now, teamDomain, logger } = {}) {
       if (lastForced.error !== undefined) {
         throw lastForced.error;
       }
-      return loadKeys();
+      return unstoredKeys ?? loadKeys();
     }
     try {
       const keys = await sharedNetworkRefresh();

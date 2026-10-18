@@ -324,6 +324,39 @@ describe("KeyCache.getKeys", () => {
     },
   );
 
+  it("QuotedMaxAgeZero_DoesNotRetainTheKeys", async () => {
+    // Arrange
+    const { keyCache, fetch } = createFixture({
+      fetchImpl: async () => certsResponse([goodKey], 'public, max-age="0"'),
+    });
+    await keyCache.getKeys();
+
+    // Act
+    await keyCache.getKeys();
+
+    // Assert
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ResponseWithAge_StoresOnlyTheRemainingLifetime", async () => {
+    // Arrange
+    const { keyCache, fetch, state } = createFixture({
+      fetchImpl: async () =>
+        Response.json(
+          { keys: [goodKey] },
+          { headers: { "Cache-Control": "public, max-age=300", Age: "299" } },
+        ),
+    });
+    await keyCache.getKeys();
+    state.now += 1_000;
+
+    // Act
+    await keyCache.getKeys();
+
+    // Assert
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("CachePutRejects_WarnsAndReturnsFetchedKeys", async () => {
     // Arrange
     const { keyCache, cache, logger } = createFixture();
@@ -429,6 +462,25 @@ describe("KeyCache.getKeys forceRefresh", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("NonCacheableRotationInsideCooldown_ReturnsTheRotatedKeysNotTheCachedOnes", async () => {
+    // Arrange
+    const responses = [
+      certsResponse([goodKey], "public, max-age=300"),
+      certsResponse([otherGoodKey], "no-store"),
+    ];
+    const { keyCache, fetch, state } = createFixture({ fetchImpl: async () => responses.shift() });
+    await keyCache.getKeys();
+    await keyCache.getKeys({ forceRefresh: true });
+    state.now += 1_000;
+
+    // Act
+    const keys = await keyCache.getKeys({ forceRefresh: true });
+
+    // Assert
+    expect(keys).toEqual([otherGoodKey]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("ForcedRefreshOverlappingOrdinaryLoad_ShareOneFetch", async () => {
     // Arrange
     const { keyCache, fetch } = createFixture();
@@ -496,6 +548,37 @@ describe("KeyCache.getKeys timeout", () => {
 
     // Assert
     await outcome;
+  });
+
+  it("TimedOutWriteFinishesAfterRetry_CacheKeepsTheNewerKeys", async () => {
+    // Arrange
+    vi.useFakeTimers();
+    const responses = [
+      certsResponse([goodKey], "max-age=300"),
+      certsResponse([otherGoodKey], "max-age=300"),
+    ];
+    const { keyCache, cache, state } = createFixture({ fetchImpl: async () => responses.shift() });
+    const store = cache.put.getMockImplementation();
+    let releaseFirstWrite;
+    cache.put.mockImplementationOnce(async (request, response) => {
+      await new Promise((resolve) => {
+        releaseFirstWrite = resolve;
+      });
+      await store(request, response);
+    });
+    const firstOutcome = expect(keyCache.getKeys()).rejects.toBeInstanceOf(KeyFetchError);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await firstOutcome;
+    const retry = keyCache.getKeys();
+
+    // Act
+    await vi.advanceTimersByTimeAsync(100);
+    releaseFirstWrite();
+    await retry;
+    state.now += 1_000;
+
+    // Assert
+    await expect(keyCache.getKeys()).resolves.toEqual([otherGoodKey]);
   });
 
   it("CacheWriteNeverSettles_ThrowsKeyFetchErrorAfterTimeout", async () => {
