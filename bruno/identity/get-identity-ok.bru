@@ -1,0 +1,35 @@
+meta {
+  name: get-identity-ok
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/identity
+  body: none
+  auth: none
+}
+
+headers {
+  X-Identity-Application: {{applicationName}}
+  X-Identity-Credential: {{credential}}
+  Cookie: CF_Authorization={{accessToken}}
+}
+
+assert {
+  res.status: eq 200
+  res.headers["cache-control"]: eq no-store
+}
+
+tests {
+  test("body resolves the login to a user and role", function () {
+    const body = res.getBody();
+    expect(body.email).to.be.a("string");
+    expect(body.userId).to.be.a("string");
+    expect(body.role).to.be.a("string");
+  });
+}
+
+docs {
+  Needs a seeded login with a role in the application and a current Access token.
+}

@@ -1,0 +1,16 @@
+meta {
+  name: post-identity-wrong-method
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/v1/identity
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 405
+  res.headers["allow"]: eq GET
+}

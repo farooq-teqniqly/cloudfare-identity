@@ -1,0 +1,22 @@
+meta {
+  name: get-identity-unknown-application
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/v1/identity
+  body: none
+  auth: none
+}
+
+headers {
+  X-Identity-Application: Unknown.Application
+  X-Identity-Credential: {{credential}}
+  Cookie: CF_Authorization={{accessToken}}
+}
+
+assert {
+  res.status: eq 404
+  res.body.error: eq Not found.
+}
