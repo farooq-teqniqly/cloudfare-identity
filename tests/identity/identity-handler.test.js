@@ -66,6 +66,8 @@ async function requestFor({
   credential = ADMIN_KEY,
   tokenClaims = claims(),
   token,
+  via = "cookie",
+  decoyCookieToken,
 } = {}) {
   const headers = {};
   if (application !== null) {
@@ -76,7 +78,11 @@ async function requestFor({
   }
   const jwt = token ?? (tokenClaims === null ? undefined : await signer.sign(tokenClaims));
   if (jwt !== undefined) {
-    headers.Cookie = `CF_Authorization=${jwt}`;
+    headers[via === "header" ? "X-Identity-Token" : "Cookie"] =
+      via === "header" ? jwt : `CF_Authorization=${jwt}`;
+  }
+  if (decoyCookieToken !== undefined) {
+    headers.Cookie = `CF_Authorization=${decoyCookieToken}`;
   }
   return new Request("https://identity.example/v1/identity", { headers });
 }
@@ -151,6 +157,63 @@ describe("IdentityHandler.handle", () => {
       userId,
       role: "Administrator",
     });
+  });
+
+  it("TokenInIdentityTokenHeaderWithoutCookie_Returns200", async () => {
+    // Arrange
+    const { userId } = await provision("ada@example.com", "Trainfree.Admin", "Administrator");
+    const { handler, env } = createFixture();
+
+    // Act
+    const response = await handler.handle(await requestFor({ via: "header" }), env);
+
+    // Assert
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      email: "ada@example.com",
+      userId,
+      role: "Administrator",
+    });
+  });
+
+  it("HeaderAndCookieBothPresent_AuthenticatesTheHeaderToken", async () => {
+    // Arrange
+    await provision("ada@example.com", "Trainfree.Admin", "Administrator");
+    const accessOwnToken = await signer.sign(claims({ aud: ["identity-app-aud"] }));
+    const { handler, env } = createFixture();
+    const request = await requestFor({ via: "header", decoyCookieToken: accessOwnToken });
+
+    // Act
+    const response = await handler.handle(request, env);
+
+    // Assert
+    expect(response.status).toBe(200);
+    expect((await response.json()).email).toBe("ada@example.com");
+  });
+
+  it("EmptyHeaderWithCookie_FallsBackToTheCookieToken", async () => {
+    // Arrange
+    await provision("ada@example.com", "Trainfree.Admin", "Administrator");
+    const { handler, env } = createFixture();
+    const request = await requestFor();
+    request.headers.set("X-Identity-Token", "");
+
+    // Act
+    const response = await handler.handle(request, env);
+
+    // Assert
+    expect(response.status).toBe(200);
+  });
+
+  it("NeitherHeaderNorCookie_Returns401WithJsonError", async () => {
+    // Arrange
+    const { handler, env } = createFixture();
+
+    // Act
+    const response = await handler.handle(await requestFor({ tokenClaims: null }), env);
+
+    // Assert
+    await expectJsonError(response, 401);
   });
 
   it("SamePersonInTwoApplications_EachApplicationGetsItsOwnRoleAndTheSameUserId", async () => {

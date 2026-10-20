@@ -13,7 +13,7 @@ get {
 headers {
   X-Identity-Application: {{applicationName}}
   X-Identity-Credential: {{credential}}
-  Cookie: CF_Authorization=not.a.jwt
+  X-Identity-Token: not.a.jwt
 }
 
 assert {

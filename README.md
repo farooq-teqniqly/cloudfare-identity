@@ -86,7 +86,7 @@ Without `--remote`, `d1 execute` queries a local database, not production.
 
 ## Resolving a login
 
-`GET /v1/identity` resolves a signed-in login to `{ email, userId, role }`, plus `sessionId` when the Access token carries a per-login identifier. A caller sends `X-Identity-Application` (a registered application name, for example `Trainfree.Admin`), `X-Identity-Credential` (that application's credential), and the end user's token in the `CF_Authorization` cookie. Unidentified callers get `404`, refused tokens `401`, logins with no role in the application `403`, and signing key or data store failures `503`, all as `{ "error": string }`.
+`GET /v1/identity` resolves a signed-in login to `{ email, userId, role }`, plus `sessionId` when the Access token carries a per-login identifier. A caller sends `X-Identity-Application` (a registered application name, for example `Trainfree.Admin`), `X-Identity-Credential` (that application's credential), and the end user's token in `X-Identity-Token`. Access replaces the `CF_Authorization` cookie on requests to a gated Worker, so the cookie is only read as a fallback when the header is absent or empty, which keeps local development working. Unidentified callers get `404`, refused tokens `401`, logins with no role in the application `403`, and signing key or data store failures `503`, all as `{ "error": string }`.
 
 The Worker needs `ACCESS_TEAM_DOMAIN` (the team name in `https://<team>.cloudflareaccess.com`) as a variable, and one credential secret per application, named `<CALLER>_INTERNAL_KEY` (`ADMIN_INTERNAL_KEY` for `Trainfree.Admin`). Without a valid `ACCESS_TEAM_DOMAIN` the endpoint answers `503`.
 
@@ -105,10 +105,10 @@ To register a new application, add its name and secret name to `CREDENTIAL_SECRE
 
 `bruno/` is a [Bruno](https://www.usebruno.com/) collection for exercising the API by hand; it is not run in CI. Open the folder as a collection, pick the `local` or `production` environment, and run a request or the whole folder.
 
-1. Copy `bruno/.env.example` to `bruno/.env` (git-ignored) and fill in the values. `IDENTITY_CREDENTIAL` is the application's `*_INTERNAL_KEY` secret (for `wrangler dev`, the value in `.dev.vars`). `ACCESS_TOKEN` is a current `CF_Authorization` token, which is short-lived.
+1. Copy `bruno/.env.example` to `bruno/.env` (git-ignored) and fill in the values. `IDENTITY_CREDENTIAL` is the application's `*_INTERNAL_KEY` secret (for `wrangler dev`, the value in `.dev.vars`). `ACCESS_TOKEN` is a current end-user Access token (the `CF_Authorization` value), which is short-lived; the requests send it in `X-Identity-Token`.
 2. For `local`, start the Worker with `npx wrangler dev`.
 3. For `production`, also set `IDENTITY_BASE_URL`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET` (the Access service token from "Locking down public access"); every request sends the token's two headers.
-4. The `get-identity-ok` and `get-identity-no-role` requests need a seeded login and a valid token; the other `identity` requests and `get-version` need neither. Prefer `local` or staging for the seeded cases. Against the Access-gated deployment these two return 401 until #45 lands, because Access replaces the `CF_Authorization` cookie.
+4. The `get-identity-ok` and `get-identity-no-role` requests need a seeded login and a valid token; the other `identity` requests and `get-version` need neither. Prefer `local` or staging for the seeded cases.
 
 ## Downloading the database to a development machine
 
