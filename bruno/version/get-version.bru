@@ -7,7 +7,7 @@ meta {
 get {
   url: {{baseUrl}}/api/version
   body: none
-  auth: none
+  auth: inherit
 }
 
 assert {
@@ -20,6 +20,7 @@ tests {
     const body = res.getBody();
     expect(body.version).to.be.a("string");
     expect(body.commit).to.be.a("string");
-    expect(body.versions).to.be.an("object");
+    expect(body.versions).to.be.an("array").that.is.not.empty;
+    expect(body.versions[0]).to.equal("v1");
   });
 }
