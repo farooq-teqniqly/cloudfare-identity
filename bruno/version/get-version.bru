@@ -1,0 +1,26 @@
+meta {
+  name: get-version
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/version
+  body: none
+  auth: inherit
+}
+
+assert {
+  res.status: eq 200
+  res.headers["cache-control"]: eq no-store
+}
+
+tests {
+  test("body carries build stamp and contract versions", function () {
+    const body = res.getBody();
+    expect(body.version).to.be.a("string");
+    expect(body.commit).to.be.a("string");
+    expect(body.versions).to.be.an("array").that.is.not.empty;
+    expect(body.versions[0]).to.equal("v1");
+  });
+}
