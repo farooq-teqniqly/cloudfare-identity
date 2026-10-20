@@ -105,10 +105,10 @@ To register a new application, add its name and secret name to `CREDENTIAL_SECRE
 
 `bruno/` is a [Bruno](https://www.usebruno.com/) collection for exercising the API by hand; it is not run in CI. Open the folder as a collection, pick the `local` or `production` environment, and run a request or the whole folder.
 
-1. Copy `bruno/.env.example` to `bruno/.env` (git-ignored) and fill in the values. `IDENTITY_CREDENTIAL` is the application's `*_INTERNAL_KEY` secret (for `wrangler dev`, the value in `.dev.vars`). `ACCESS_TOKEN` is a current `CF_Authorization` token, which is short-lived.
+1. Copy `bruno/.env.example` to `bruno/.env` (git-ignored) and fill in the values. `IDENTITY_CREDENTIAL` is the application's `*_INTERNAL_KEY` secret (for `wrangler dev`, the value in `.dev.vars`). `ACCESS_TOKEN` is a current end-user Access token (the `CF_Authorization` value), which is short-lived; the requests send it in `X-Identity-Token`.
 2. For `local`, start the Worker with `npx wrangler dev`.
 3. For `production`, also set `IDENTITY_BASE_URL`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET` (the Access service token from "Locking down public access"); every request sends the token's two headers.
-4. The `get-identity-ok` and `get-identity-no-role` requests need a seeded login and a valid token; the other `identity` requests and `get-version` need neither. Prefer `local` or staging for the seeded cases. Against the Access-gated deployment these two return 401 until #45 lands, because Access replaces the `CF_Authorization` cookie.
+4. The `get-identity-ok` and `get-identity-no-role` requests need a seeded login and a valid token; the other `identity` requests and `get-version` need neither. Prefer `local` or staging for the seeded cases.
 
 ## Downloading the database to a development machine
 
