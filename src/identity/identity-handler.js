@@ -4,12 +4,20 @@ import { extractAccessIdentity } from "./provider.js";
 import { deriveSessionId } from "./session-id.js";
 
 const DATA_STORE_TIMEOUT_MS = 5000;
+const USER_TOKEN_HEADER = "X-Identity-Token";
 const ACCESS_COOKIE_PATTERN = /(?:^|;\s*)CF_Authorization=([^;]+)/;
 
 // Thrown inside the handler so one catch can log and convert every data store failure to a 503.
 class DataStoreError extends Error {}
 
+// Access replaces the caller's CF_Authorization cookie with its own token for this application, so
+// the end user's token travels in a header Access leaves alone. The cookie is the fallback for
+// local development, where no Access sits in front.
 function readAccessToken(request) {
+  const headerToken = request.headers.get(USER_TOKEN_HEADER);
+  if (headerToken) {
+    return headerToken;
+  }
   return ACCESS_COOKIE_PATTERN.exec(request.headers.get("Cookie") ?? "")?.[1];
 }
 
@@ -132,6 +140,8 @@ export function createIdentityHandler({
     /**
      * Authenticates the calling application and the end user, then resolves the login to the
      * user and the role held in the calling application. The role is read fresh on every call.
+     * The end user's token is read from the `X-Identity-Token` header, falling back to the
+     * `CF_Authorization` cookie.
      *
      * @param {Request} request - The incoming request.
      * @param {Record<string, unknown>} env - The Worker environment: the `DB` binding and the
