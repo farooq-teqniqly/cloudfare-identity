@@ -1,10 +1,12 @@
+# identity-api Specification
+
 ## Purpose
 
 A stand-alone identity service shared by every app. It resolves a signed-in login to a
 user and that user's role in the calling app, so no app carries its own identity logic
 and no app's release timeline is coupled to identity's.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Identity is a stand-alone service with its own data store
 The service SHALL be deployed and released independently of every app that calls it,
@@ -63,10 +65,18 @@ in the calling application. It MAY include `"sessionId": string` (32 lowercase h
 characters, never the raw token claim) only when the verified token carried a per-login
 identifier; callers SHALL treat its absence as normal. If deriving `sessionId` fails,
 the service SHALL omit it, log a warning, and still respond `200`.
+
+The end user's token SHALL be read from the `X-Identity-Token` request header. When that
+header is absent or empty, the service SHALL fall back to the `CF_Authorization` cookie.
+When both are present, the header SHALL win and the cookie SHALL be ignored. When neither
+carries a token, authentication fails.
 **Rationale**: `userId` lets apps populate owner columns without a second lookup;
 `sessionId` is optional because the underlying claim is not a documented-stable contract.
 `role` is the app's own role name, so `Administrator` and `User` keep their Trainfree
-meaning.
+meaning. Behind a service-token-only Access application, Access replaces the caller's
+`CF_Authorization` cookie with its own token for the identity application, so the end
+user's token only survives in a header Access does not rewrite. The cookie fallback keeps
+local development, where no Access sits in front, working.
 
 #### Scenario: Provisioned user with access resolves
 - **WHEN** a correctly identified app presents a valid token for a user who has access to
@@ -87,6 +97,24 @@ meaning.
 #### Scenario: Login identifier absent omits sessionId
 - **WHEN** the verified token carries no per-login identifier
 - **THEN** the `200` body contains `email`, `userId`, and `role` and no `sessionId`
+
+#### Scenario: Token in the header resolves
+- **WHEN** a correctly identified app sends the end user's valid token in `X-Identity-Token`
+  and no cookie
+- **THEN** the service responds `200` for that user
+
+#### Scenario: Header wins over the cookie
+- **WHEN** a request carries the end user's valid token in `X-Identity-Token` and a
+  different token, for example Access's own, in `CF_Authorization`
+- **THEN** the service authenticates the header token and responds `200` for that user
+
+#### Scenario: Cookie is used when the header is absent
+- **WHEN** a request carries a valid token in `CF_Authorization` and no `X-Identity-Token`
+- **THEN** the service authenticates the cookie token and responds `200`
+
+#### Scenario: Neither header nor cookie carries a token
+- **WHEN** a correctly identified app sends neither `X-Identity-Token` nor `CF_Authorization`
+- **THEN** the service responds `401` with the standard JSON error body
 
 ### Requirement: Unrecognized or invalid logins are refused with Trainfree's status codes
 The service SHALL respond `401` when it cannot authenticate the request (a missing,
@@ -263,66 +291,3 @@ two callers already use separate audiences, so they are separate applications he
 #### Scenario: Load is repeatable
 - **WHEN** the load runs a second time
 - **THEN** no duplicate logins, users, or access records are created
-
-## Decisions
-
-- **Service binding with a per-app credential over public HTTPS with a shared secret.**
-  Apps call identity over a service binding, and each app presents its own credential,
-  matching what Trainfree does today. A shared secret would let any holder claim any app.
-  Public HTTPS with per-app credentials becomes right if an app ever runs outside the
-  same Cloudflare account, where a binding is unavailable.
-- **Credentials held as Worker secrets; audience held on the application record.** The
-  credential value is not stored in the data store, so a database read never leaks it.
-  The audience is non-secret and needs to vary per application, so it lives with the
-  application. Storing credential hashes in the data store becomes right if rotation
-  (out of scope here) is added.
-- **Contract version in the URL path over a version header.** A path is visible in logs
-  and easy to route when v2 ships alongside v1. A header becomes right if one URL must
-  serve several versions at once, which is out of scope.
-- **Identity owns its own migration history.** Trainfree's tables rode AdminApi's
-  migrations only because no separate service existed. A stand-alone service with a
-  shared history would couple its release to another repo's, which contradicts
-  independent releases.
-- **Trainfree's existing `userId` values are preserved on load** rather than regenerated,
-  because Trainfree's owner columns reference them. Regenerating becomes right only if
-  Trainfree remaps its owner columns, which is its own change.
-- **Email stays the provider identifier** (not the provider's stable subject), as in
-  Trainfree. A reassigned email could bind a new person to a prior user's history;
-  accepted for a handful of hand-whitelisted users. Keying on the subject is out of scope
-  and becomes right with a second provider or a larger user base.
-- **No role caching.** A fresh read per call trades small latency for immediate effect of
-  role changes. Caching becomes right only if measured read volume makes it a problem.
-- **Each application's credential secret is named `<CALLER>_INTERNAL_KEY`**, for example
-  `ADMIN_INTERNAL_KEY` for `Trainfree.Admin`, matching Trainfree today so its deployed
-  secrets are reused without rotation. A code-level map from application name to secret
-  name resolves it; the name is not derived from the audience.
-- **Operator runner uses wrangler remote bindings over a D1 REST adapter.** The runner
-  opens a remote `env.DB` via `getPlatformProxy` with a dedicated operator wrangler
-  config, so it runs the same `prepare`/`batch` code as the Worker, and `batch()` is
-  documented as transactional. A REST adapter would need hand-built `prepare`/`batch`,
-  and the REST endpoint's atomicity is not documented. The REST route becomes right if
-  wrangler remote bindings stop being supported for D1. The operator config is separate
-  from `wrangler.jsonc` so tests never reach production. The input JSON is git-ignored,
-  so no identity data is committed.
-- **Header names, and the table and column names, are left to implementation.** The spec
-  fixes behavior; `tasks.md` and the code choose names.
-
-## Requirement coverage
-
-Anchor: milestone #1 (Identity API v1)
-
-| # | Anchor requirement | Covered by |
-|---|--------------------|-----------|
-| 1 | One login, access to many apps with a role in each | Req: Logins, users, applications, roles, and access are modeled explicitly; Req: Resolving a login returns the user and the role in the calling application |
-| 2 | Identity returns the same user and role Trainfree returns today | Req: Trainfree is registered and its identities are loaded with parity; Req: Resolving a login returns the user and the role in the calling application |
-| 3 | Unrecognized or invalid logins refused as Trainfree refuses them | Req: Unrecognized or invalid logins are refused with Trainfree's status codes; Req: Token verification is performed by identity itself |
-| 4 | Taskflow and future apps can be registered and resolve a login without Trainfree | Req: Applications and their roles are registered by the operator; Req: Each app identifies itself with its own credential |
-| 5 | Releasing Trainfree does not change identity, and vice versa | Req: Identity is a stand-alone service with its own data store; Req: The contract is versioned and the live version is discoverable |
-| 6 | Stand-alone service resolving a login to user and role in a given app | Req: Identity is a stand-alone service with its own data store; Req: Resolving a login returns the user and the role in the calling application |
-| 7 | Own data store for logins, users, roles, applications, with the stated cardinalities | Req: Logins, users, applications, roles, and access are modeled explicitly |
-| 8 | A way for each app to identify itself | Req: Each app identifies itself with its own credential |
-| 9 | Parity with Trainfree's identity-api spec | Req: Resolving a login...; Req: Unrecognized or invalid logins...; Req: Token verification...; Req: Role lookup matches provider and identifier together and is never cached; Req: Identity extraction sits behind a provider seam; Req: Infrastructure failures surface as 503 |
-| 10 | Independent versioning, callers can tell which version is live | Req: The contract is versioned and the live version is discoverable |
-| 11 | Standing up and deploying the service | Not covered as behavior - deployment is a task, see tasks.md; the deployed-stamp check is in Req: The contract is versioned and the live version is discoverable |
-| 12 | Loading Trainfree's logins, users, roles, with Trainfree registered | Req: Trainfree is registered and its identities are loaded with parity |
-| 13 | Schema and high-level task breakdown (steps 1 to 5) | Schema: Req: Logins, users, applications, roles, and access are modeled explicitly. Task breakdown: Not covered here - belongs in tasks.md |
