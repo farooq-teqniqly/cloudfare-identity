@@ -3,7 +3,7 @@
   "name": "cloudfare-identity",
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
-  "observability": { "enabled": true },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
   "vars": { "ACCESS_TEAM_DOMAIN": "farooqamahmud" },
   "d1_databases": [
     {
