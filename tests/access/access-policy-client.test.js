@@ -56,15 +56,17 @@ describe("createAccessPolicyClient", () => {
     );
   });
 
-  it.each(["FAKEPART1\nFAKEPART2", "FAKEPART1 FAKEPART2"])(
-    "ApiTokenWithWhitespace_%j_ThrowsWithoutTheValue",
-    (apiToken) => {
-      // Act / Assert
-      expect(() => createAccessPolicyClient({ ...options(vi.fn()), apiToken })).toThrow(
-        new TypeError("apiToken must not contain whitespace."),
-      );
-    },
-  );
+  it.each([
+    "FAKEPART1\nFAKEPART2",
+    "FAKEPART1 FAKEPART2",
+    "FAKEPART1\0FAKEPART2",
+    "FAKEPART\u00e9",
+  ])("ApiTokenWithInvalidCharacter_%j_ThrowsWithoutTheValue", (apiToken) => {
+    // Act / Assert
+    expect(() => createAccessPolicyClient({ ...options(vi.fn()), apiToken })).toThrow(
+      new TypeError("apiToken must contain only printable ASCII characters."),
+    );
+  });
 
   it("NonJsonResponse_ThrowsWithStatus", async () => {
     // Arrange

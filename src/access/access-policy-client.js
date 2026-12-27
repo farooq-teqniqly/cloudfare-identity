@@ -10,7 +10,7 @@ const API_BASE = "https://api.cloudflare.com/client/v4";
  *   Promise<void> }} The client. Both methods throw an `Error` starting "Cloudflare API request
  *   failed".
  * @throws {TypeError} If `accountId` or `apiToken` is not a non-empty string, `apiToken`
- *   contains whitespace, or `fetch` is not a function.
+ *   contains anything but printable ASCII (which excludes whitespace), or `fetch` is not a function.
  */
 export function createAccessPolicyClient(options) {
   const { accountId, apiToken, fetch } = options ?? {};
@@ -21,8 +21,8 @@ export function createAccessPolicyClient(options) {
     throw new TypeError("apiToken must be a non-empty string.");
   }
   // `fetch` quotes an invalid header value in its error, which would log the token.
-  if (/\s/.test(apiToken)) {
-    throw new TypeError("apiToken must not contain whitespace.");
+  if (!/^[!-~]+$/.test(apiToken)) {
+    throw new TypeError("apiToken must contain only printable ASCII characters.");
   }
   if (typeof fetch !== "function") {
     throw new TypeError("fetch must be a function.");
