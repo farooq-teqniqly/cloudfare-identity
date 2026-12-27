@@ -91,7 +91,9 @@ Set `ACCESS_POLICY_ID` in `.env` and the same command also adds each provisioned
 1. In Zero Trust, create a reusable policy with the **Allow** action for invited users, attach it to each user-facing Access application, and copy its ID.
 2. Create an API token with **D1: Edit**, **Access: Apps and Policies: Edit**, and **Workers Scripts: Edit**. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `ACCESS_POLICY_ID` in `.env`. `wrangler login` alone is not enough for the policy update.
 
-The summary lists the addresses added under `emailsAllowed`. A failed update is reported as the `accessPolicy` failure; the database rows stay, and rerunning retries the update. The command only adds addresses. Removing someone is still done by hand in both places.
+The summary lists the addresses added under `emailsAllowed`. A failed update is reported as the `accessPolicy` failure; the database rows stay, and rerunning retries the update. The command only adds addresses. Removing someone is still done by hand in both places, and their entry must also come out of the provisioning file, or the next run allows them again.
+
+Each update rewrites the whole policy, so run one provisioning command at a time and do not edit the policy in the dashboard while it runs; otherwise one change can overwrite the other. Give the policy no **Exclude** or **Require** rules: the command does not check them, so it can report an address as allowed that Access still refuses.
 
 ## Resolving a login
 
