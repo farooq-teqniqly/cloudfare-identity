@@ -89,7 +89,7 @@ Without `--remote`, `d1 execute` queries a local database, not production.
 Set `ACCESS_POLICY_ID` in `.env` and the same command also adds each provisioned user's email to that Access policy, so inviting someone is one step.
 
 1. In Zero Trust, create a reusable policy with the **Allow** action for invited users, attach it to each user-facing Access application, and copy its ID.
-2. Create an API token with **D1: Edit** and **Access: Apps and Policies: Edit**. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `ACCESS_POLICY_ID` in `.env`. `wrangler login` alone is not enough for the policy update.
+2. Create an API token with **D1: Edit**, **Access: Apps and Policies: Edit**, and **Workers Scripts: Edit**. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `ACCESS_POLICY_ID` in `.env`. `wrangler login` alone is not enough for the policy update.
 
 The summary lists the addresses added under `emailsAllowed`. A failed update is reported as the `accessPolicy` failure; the database rows stay, and rerunning retries the update. The command only adds addresses. Removing someone is still done by hand in both places.
 
