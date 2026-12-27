@@ -55,4 +55,43 @@ describe("createAccessPolicyClient", () => {
       "Cloudflare API request failed: HTTP 403: forbidden",
     );
   });
+
+  it.each(["FAKEPART1\nFAKEPART2", "FAKEPART1 FAKEPART2"])(
+    "ApiTokenWithWhitespace_%j_ThrowsWithoutTheValue",
+    (apiToken) => {
+      // Act / Assert
+      expect(() => createAccessPolicyClient({ ...options(vi.fn()), apiToken })).toThrow(
+        new TypeError("apiToken must not contain whitespace."),
+      );
+    },
+  );
+
+  it("NonJsonResponse_ThrowsWithStatus", async () => {
+    // Arrange
+    const fetch = vi.fn(async () => ({
+      ok: false,
+      status: 502,
+      json: async () => JSON.parse("<html>"),
+    }));
+
+    // Act / Assert
+    await expect(createAccessPolicyClient(options(fetch)).getPolicy("pol")).rejects.toThrow(
+      "Cloudflare API request failed: HTTP 502: response was not JSON",
+    );
+  });
+
+  it.each([
+    ["getPolicy", (client, signal) => client.getPolicy("pol", { signal })],
+    ["updatePolicy", (client, signal) => client.updatePolicy("pol", {}, { signal })],
+  ])("Signal_%s_IsPassedToFetch", async (_name, run) => {
+    // Arrange
+    const fetch = vi.fn(async () => reply(200, { success: true, result: {} }));
+    const { signal } = new AbortController();
+
+    // Act
+    await run(createAccessPolicyClient(options(fetch)), signal);
+
+    // Assert
+    expect(fetch).toHaveBeenCalledWith(URL, expect.objectContaining({ signal }));
+  });
 });

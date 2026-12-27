@@ -8,6 +8,7 @@ const policy = () => ({
   updated_at: "2026-01-01",
   app_count: 1,
   reusable: true,
+  account_id: "acct",
   name: "users",
   decision: "allow",
   session_duration: "24h",
@@ -43,14 +44,18 @@ describe("allowEmails", () => {
 
     // Assert
     expect(added).toEqual(["bob@example.com"]);
-    expect(client.updatePolicy).toHaveBeenCalledWith("pol", {
-      name: "users",
-      decision: "allow",
-      session_duration: "24h",
-      include: [{ email: { email: "Ada@example.com" } }, { email: { email: "bob@example.com" } }],
-      exclude: [],
-      require: [],
-    });
+    expect(client.updatePolicy).toHaveBeenCalledWith(
+      "pol",
+      {
+        name: "users",
+        decision: "allow",
+        session_duration: "24h",
+        include: [{ email: { email: "Ada@example.com" } }, { email: { email: "bob@example.com" } }],
+        exclude: [],
+        require: [],
+      },
+      { signal: undefined },
+    );
   });
 
   it("EmailsAlreadyAllowedInAnyCase_WritesNothing", async () => {
@@ -89,5 +94,47 @@ describe("allowEmails", () => {
       allowEmails({ client, policyId: "pol", emails: ["bob@example.com"] }),
     ).rejects.toThrow(RangeError);
     expect(client.updatePolicy).not.toHaveBeenCalled();
+  });
+
+  it("OtherRules_SurviveTheUpdate", async () => {
+    // Arrange
+    const include = [{ email_domain: { domain: "example.org" } }, { group: { id: "g1" } }];
+    const exclude = [{ email: { email: "eve@example.com" } }];
+    const client = clientFor({ ...policy(), include, exclude });
+
+    // Act
+    await allowEmails({ client, policyId: "pol", emails: ["bob@example.com"] });
+
+    // Assert
+    expect(client.updatePolicy.mock.calls[0][1]).toMatchObject({
+      include: [...include, { email: { email: "bob@example.com" } }],
+      exclude,
+    });
+  });
+
+  it("PolicyWithoutInclude_CreatesIt", async () => {
+    // Arrange
+    const client = clientFor({ ...policy(), include: undefined });
+
+    // Act
+    await allowEmails({ client, policyId: "pol", emails: ["bob@example.com"] });
+
+    // Assert
+    expect(client.updatePolicy.mock.calls[0][1].include).toEqual([
+      { email: { email: "bob@example.com" } },
+    ]);
+  });
+
+  it("Signal_IsPassedToTheClient", async () => {
+    // Arrange
+    const client = clientFor(policy());
+    const { signal } = new AbortController();
+
+    // Act
+    await allowEmails({ client, policyId: "pol", emails: ["bob@example.com"], signal });
+
+    // Assert
+    expect(client.getPolicy).toHaveBeenCalledWith("pol", { signal });
+    expect(client.updatePolicy).toHaveBeenCalledWith("pol", expect.any(Object), { signal });
   });
 });

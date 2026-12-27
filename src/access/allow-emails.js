@@ -6,6 +6,7 @@ const READ_ONLY_FIELDS = new Set([
   "updated_at",
   "app_count",
   "reusable",
+  "account_id",
 ]);
 
 /**
@@ -16,13 +17,14 @@ const READ_ONLY_FIELDS = new Set([
  * @param {{ getPolicy: Function, updatePolicy: Function }} options.client - The policy client.
  * @param {string} options.policyId - The reusable Access policy to edit.
  * @param {string[]} options.emails - The addresses to allow.
+ * @param {AbortSignal} [options.signal] - Cancels the client's requests.
  * @returns {Promise<string[]>} The addresses this call added.
  * @throws {TypeError} If `client`, `policyId`, or `emails` is missing or of the wrong type.
  * @throws {RangeError} If the policy's action is not Allow.
  * @throws {Error} If the client's requests fail.
  */
 export async function allowEmails(options) {
-  const { client, policyId, emails } = options ?? {};
+  const { client, policyId, emails, signal } = options ?? {};
   if (typeof client?.getPolicy !== "function" || typeof client.updatePolicy !== "function") {
     throw new TypeError("client must have getPolicy and updatePolicy functions.");
   }
@@ -33,7 +35,7 @@ export async function allowEmails(options) {
     throw new TypeError("emails must be an array of strings.");
   }
 
-  const policy = await client.getPolicy(policyId);
+  const policy = await client.getPolicy(policyId, { signal });
   // Adding an address to a bypass or block policy would do something other than invite.
   if (policy.decision !== "allow") {
     throw new RangeError(`policyId "${policyId}" is not an Allow policy.`);
@@ -54,10 +56,11 @@ export async function allowEmails(options) {
     const writable = Object.fromEntries(
       Object.entries(policy).filter(([field]) => !READ_ONLY_FIELDS.has(field)),
     );
-    await client.updatePolicy(policyId, {
-      ...writable,
-      include: [...include, ...added.map((email) => ({ email: { email } }))],
-    });
+    await client.updatePolicy(
+      policyId,
+      { ...writable, include: [...include, ...added.map((email) => ({ email: { email } }))] },
+      { signal },
+    );
   }
 
   return added;
