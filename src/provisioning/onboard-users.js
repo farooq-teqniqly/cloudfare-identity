@@ -29,7 +29,11 @@ export async function onboardUsers(options) {
       summary.emailsAllowed = await allow(emails);
     } catch (error) {
       summary.failures.push({ entry: "accessPolicy", message: error.message });
-      provisioning.logger.warn("access policy update failed", { message: error.message });
+      try {
+        provisioning.logger.warn("access policy update failed", { message: error.message });
+      } catch {
+        // A broken log sink must not lose the summary; the failure is already recorded.
+      }
     }
   }
 

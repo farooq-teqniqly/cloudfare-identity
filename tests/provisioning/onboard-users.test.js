@@ -69,6 +69,24 @@ describe("onboardUsers", () => {
     });
   });
 
+  it("AllowAndLoggerFail_StillReportsTheFailure", async () => {
+    // Arrange
+    const logger = {
+      warn: () => {
+        throw new Error("log sink down");
+      },
+    };
+    const allow = async () => {
+      throw new Error("HTTP 403");
+    };
+
+    // Act
+    const summary = await onboardUsers({ db, input: input(), logger, allow });
+
+    // Assert
+    expect(summary.failures).toContainEqual({ entry: "accessPolicy", message: "HTTP 403" });
+  });
+
   it("NoAllow_OnlyProvisions", async () => {
     // Act
     const summary = await onboardUsers({ db, input: input(), logger: newLogger() });
