@@ -84,6 +84,17 @@ npx wrangler d1 execute cloudfare-identity --remote --command "SELECT l.provider
 
 Without `--remote`, `d1 execute` queries a local database, not production.
 
+### Allowing invited users through Cloudflare Access
+
+Set `ACCESS_POLICY_ID` in `.env` and the same command also adds each provisioned user's email to that Access policy, so inviting someone is one step.
+
+1. In Zero Trust, create a reusable policy with the **Allow** action for invited users, attach it to each user-facing Access application, and copy its ID.
+2. Create an API token with **D1: Edit**, **Access: Apps and Policies: Edit**, and **Workers Scripts: Edit**. Set `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and `ACCESS_POLICY_ID` in `.env`. `wrangler login` alone is not enough for the policy update.
+
+The summary lists the addresses added under `emailsAllowed`. A failed update is reported as the `accessPolicy` failure; the database rows stay, and rerunning retries the update. The command only adds addresses. Removing someone is still done by hand in both places, and their entry must also come out of the provisioning file, or the next run allows them again.
+
+Each update rewrites the whole policy, so run one provisioning command at a time and do not edit the policy in the dashboard while it runs; otherwise one change can overwrite the other. Give the policy no **Exclude** or **Require** rules: the command does not check them, so it can report an address as allowed that Access still refuses.
+
 ## Resolving a login
 
 `GET /v1/identity` resolves a signed-in login to `{ email, userId, role }`, plus `sessionId` when the Access token carries a per-login identifier. A caller sends `X-Identity-Application` (a registered application name, for example `Trainfree.Admin`), `X-Identity-Credential` (that application's credential), and the end user's token in `X-Identity-Token`. Access replaces the `CF_Authorization` cookie on requests to a gated Worker, so the cookie is only read as a fallback when the header is absent or empty, which keeps local development working. Unidentified callers get `404`, refused tokens `401`, logins with no role in the application `403`, and signing key or data store failures `503`, all as `{ "error": string }`.

@@ -9,6 +9,9 @@ import { AccessConflictError } from "./access-conflict-error.js";
  * @property {boolean} accessGranted - Whether this call recorded the access.
  */
 
+// Deliberately loose: it only catches entries the Access policy API would reject as a batch.
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
+
 function requireText(value, parameter) {
   if (typeof value !== "string" || value.trim() === "") {
     throw new TypeError(`${parameter} must be a non-blank string.`);
@@ -27,6 +30,9 @@ function validate(options) {
   // A stored login with stray whitespace is a distinct identifier that no Access token matches.
   if (email !== email.trim()) {
     throw new TypeError("email must not have leading or trailing whitespace.");
+  }
+  if (!EMAIL_SHAPE.test(email)) {
+    throw new TypeError("email must be an email address.");
   }
   requireText(applicationName, "applicationName");
   requireText(roleName, "roleName");
@@ -96,7 +102,8 @@ async function findAccessRoleId(db, userId, applicationId) {
  *   Defaults to `generateId`.
  * @returns {Promise<ProvisionUserResult>} What the call did.
  * @throws {TypeError} If `options`, `db`, `email`, `applicationName`, `roleName`, `newId`, or `logger` is
- *   missing or of the wrong type, or if `email` has leading or trailing whitespace.
+ *   missing or of the wrong type, or if `email` is not an email address or has leading or
+ *   trailing whitespace.
  * @throws {RangeError} If the application is not registered or the role is not one of its roles.
  * @throws {AccessConflictError} If the user already has access to the application with a
  *   different role.
