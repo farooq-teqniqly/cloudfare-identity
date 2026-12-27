@@ -24,6 +24,6 @@
     "globals": "^17.14.0",
     "prettier": "^3.9.10",
     "vitest": "^5.1.0",
-    "wrangler": "^4.151.1"
+    "wrangler": "^4.158.0"
   }
 }
